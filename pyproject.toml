@@ -1,0 +1,8 @@
+[project]
+name = "omnibuf-godot-tools"
+version = "0.1.0"
+description = "Formatting and linting toolchain for omnibuf-godot"
+requires-python = ">=3.11"
+dependencies = [
+    "gdtoolkit>=4.5.0",
+]

@@ -1,0 +1,24 @@
+# Godot 4 cache and build artifacts
+.godot/
+*.translation
+export_presets.cfg
+*.tmp
+
+# Release / AssetLib archives
+dist/
+
+# Python / uv virtual environment for gdtoolkit
+.venv/
+__pycache__/
+*.pyc
+
+# Native GDExtension / .NET build outputs
+gdextension/build/
+addons/omnibuf/bin/*.dylib
+addons/omnibuf/bin/*.so
+addons/omnibuf/bin/*.dll
+dotnet/bin/
+dotnet/obj/
+
+# macOS
+.DS_Store

@@ -1,0 +1,5 @@
+disable: []
+max-file-lines: 2000
+max-line-length: 100
+max-public-methods: 45
+max-returns: 32

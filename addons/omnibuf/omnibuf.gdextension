@@ -1,0 +1,16 @@
+[configuration]
+
+entry_symbol = "omnibuf_gdextension_init"
+compatibility_minimum = "4.4"
+reloadable = true
+
+[libraries]
+
+macos.debug = "res://addons/omnibuf/bin/libomnibuf_gdextension.macos.dylib"
+macos.release = "res://addons/omnibuf/bin/libomnibuf_gdextension.macos.dylib"
+linux.debug.x86_64 = "res://addons/omnibuf/bin/libomnibuf_gdextension.linux.x86_64.so"
+linux.release.x86_64 = "res://addons/omnibuf/bin/libomnibuf_gdextension.linux.x86_64.so"
+linux.debug.arm64 = "res://addons/omnibuf/bin/libomnibuf_gdextension.linux.arm64.so"
+linux.release.arm64 = "res://addons/omnibuf/bin/libomnibuf_gdextension.linux.arm64.so"
+windows.debug.x86_64 = "res://addons/omnibuf/bin/omnibuf_gdextension.windows.x86_64.dll"
+windows.release.x86_64 = "res://addons/omnibuf/bin/omnibuf_gdextension.windows.x86_64.dll"

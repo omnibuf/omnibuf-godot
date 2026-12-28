@@ -1,0 +1,235 @@
+{
+  "language": "godot",
+  "runtime": "Godot 4.7.2 (GDExtension C++20 SIMD + GDScript)",
+  "platform": "darwin",
+  "arch": "arm64",
+  "cpu": "Apple M1 Pro",
+  "workload": "PeerUpdate",
+  "categories": [
+    {
+      "id": "encode",
+      "title": "Full Message Encode Speed",
+      "unit": "ns",
+      "results": [
+        {
+          "name": "OmniBuf (GDExtension Native)",
+          "nsPerOp": 1438,
+          "opsPerSec": 695609,
+          "wireBytes": 366,
+          "highlight": true,
+          "baseline": true
+        },
+        {
+          "name": "Godot var_to_bytes",
+          "nsPerOp": 5375,
+          "opsPerSec": 186048,
+          "wireBytes": 1200
+        },
+        {
+          "name": "Godot JSON",
+          "nsPerOp": 15659,
+          "opsPerSec": 63863,
+          "wireBytes": 803
+        },
+        {
+          "name": "Protobuf (GDScript Wire)",
+          "nsPerOp": 25851,
+          "opsPerSec": 38683,
+          "wireBytes": 341
+        },
+        {
+          "name": "OmniBuf (GDScript)",
+          "nsPerOp": 27401,
+          "opsPerSec": 36495,
+          "wireBytes": 366,
+          "highlight": true
+        }
+      ]
+    },
+    {
+      "id": "decode",
+      "title": "Full Message Decode Speed",
+      "unit": "ns",
+      "results": [
+        {
+          "name": "OmniBuf (GDExtension Native)",
+          "nsPerOp": 16317,
+          "opsPerSec": 61286,
+          "highlight": true,
+          "baseline": true
+        },
+        {
+          "name": "Godot var_to_bytes",
+          "nsPerOp": 18969,
+          "opsPerSec": 52717
+        },
+        {
+          "name": "OmniBuf (GDScript)",
+          "nsPerOp": 28834,
+          "opsPerSec": 34681,
+          "highlight": true
+        },
+        {
+          "name": "Godot JSON",
+          "nsPerOp": 29667,
+          "opsPerSec": 33708
+        },
+        {
+          "name": "Protobuf (GDScript Wire)",
+          "nsPerOp": 55629,
+          "opsPerSec": 17976
+        }
+      ]
+    },
+    {
+      "id": "lookup_city",
+      "title": "Read a Single Nested Field",
+      "unit": "ns",
+      "results": [
+        {
+          "name": "OmniBuf (GDExtension Native)",
+          "nsPerOp": 221,
+          "opsPerSec": 4519161,
+          "highlight": true,
+          "baseline": true
+        },
+        {
+          "name": "Godot var_to_bytes",
+          "nsPerOp": 5966,
+          "opsPerSec": 167617
+        },
+        {
+          "name": "OmniBuf (GDScript)",
+          "nsPerOp": 7627,
+          "opsPerSec": 131114,
+          "highlight": true
+        },
+        {
+          "name": "Godot JSON",
+          "nsPerOp": 16366,
+          "opsPerSec": 61102
+        },
+        {
+          "name": "Protobuf (GDScript Wire)",
+          "nsPerOp": 42877,
+          "opsPerSec": 23322
+        }
+      ]
+    },
+    {
+      "id": "mutate_sequence",
+      "title": "Selective Single-Field Mutation",
+      "unit": "ns",
+      "results": [
+        {
+          "name": "OmniBuf (GDExtension Native)",
+          "nsPerOp": 424,
+          "opsPerSec": 2361164,
+          "highlight": true,
+          "baseline": true
+        },
+        {
+          "name": "Godot var_to_bytes",
+          "nsPerOp": 11469,
+          "opsPerSec": 87194
+        },
+        {
+          "name": "OmniBuf (GDScript)",
+          "nsPerOp": 13189,
+          "opsPerSec": 75823,
+          "highlight": true
+        },
+        {
+          "name": "Godot JSON",
+          "nsPerOp": 34820,
+          "opsPerSec": 28719
+        },
+        {
+          "name": "Protobuf (GDScript Wire)",
+          "nsPerOp": 68354,
+          "opsPerSec": 14630
+        }
+      ]
+    },
+    {
+      "id": "encode_nested_shift",
+      "title": "Large Embedded Message Encode",
+      "unit": "ns",
+      "results": [
+        {
+          "name": "OmniBuf (GDExtension Native)",
+          "nsPerOp": 7474,
+          "opsPerSec": 133806,
+          "wireBytes": 39256,
+          "highlight": true,
+          "baseline": true
+        },
+        {
+          "name": "Godot var_to_bytes",
+          "nsPerOp": 81997,
+          "opsPerSec": 12196,
+          "wireBytes": 40076
+        },
+        {
+          "name": "Protobuf (GDScript Wire)",
+          "nsPerOp": 104313,
+          "opsPerSec": 9587,
+          "wireBytes": 39227
+        },
+        {
+          "name": "OmniBuf (GDScript)",
+          "nsPerOp": 116513,
+          "opsPerSec": 8583,
+          "wireBytes": 39256,
+          "highlight": true
+        },
+        {
+          "name": "Godot JSON",
+          "nsPerOp": 155126,
+          "opsPerSec": 6446,
+          "wireBytes": 39681
+        }
+      ]
+    },
+    {
+      "id": "mutate_embedded_grow",
+      "title": "Embedded Message Growth",
+      "unit": "ns",
+      "results": [
+        {
+          "name": "OmniBuf (GDExtension Native)",
+          "nsPerOp": 4437,
+          "opsPerSec": 225380,
+          "wireBytes": 21935,
+          "highlight": true,
+          "baseline": true
+        },
+        {
+          "name": "OmniBuf (GDScript)",
+          "nsPerOp": 82191,
+          "opsPerSec": 12167,
+          "wireBytes": 21935,
+          "highlight": true
+        },
+        {
+          "name": "Godot var_to_bytes",
+          "nsPerOp": 85910,
+          "opsPerSec": 11640,
+          "wireBytes": 25640
+        },
+        {
+          "name": "Godot JSON",
+          "nsPerOp": 213361,
+          "opsPerSec": 4687,
+          "wireBytes": 24064
+        },
+        {
+          "name": "Protobuf (GDScript Wire)",
+          "nsPerOp": 309853,
+          "opsPerSec": 3227,
+          "wireBytes": 21923
+        }
+      ]
+    }
+  ]
+}

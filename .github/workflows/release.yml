@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Full Godot 4 CI & Conformance Gate
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tools via mise
+        uses: jdx/mise-action@v5
+        with:
+          install: true
+
+      - name: Build GDExtension, sync gdtoolkit, and import Godot script classes
+        run: just install
+
+      - name: Install conformance-runner
+        run: |
+          mise use -g go@1.27
+          GOBIN="$HOME/.local/bin" mise exec -- go install github.com/omnibuf/omnibuf-go/cmd/conformance-runner@v0.2.17
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run full CI suite
+        run: just ci
+
+  build-gdextension:
+    name: Build GDExtension (${{ matrix.os_label }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            os_label: linux-x86_64
+            artifact_file: libomnibuf_gdextension.linux.x86_64.so
+            cmake_args: ""
+          - runner: ubuntu-24.04-arm
+            os_label: linux-arm64
+            artifact_file: libomnibuf_gdextension.linux.arm64.so
+            cmake_args: ""
+          - runner: macos-latest
+            os_label: macos-universal
+            artifact_file: libomnibuf_gdextension.macos.dylib
+            cmake_args: "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+          - runner: windows-latest
+            os_label: windows-x86_64
+            artifact_file: omnibuf_gdextension.windows.x86_64.dll
+            cmake_args: ""
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure and build C++20 SIMD GDExtension
+        shell: bash
+        run: |
+          if [[ -n "${{ matrix.cmake_args }}" ]]; then
+            cmake -S gdextension -B gdextension/build -DCMAKE_BUILD_TYPE=Release "${{ matrix.cmake_args }}"
+          else
+            cmake -S gdextension -B gdextension/build -DCMAKE_BUILD_TYPE=Release
+          fi
+          cmake --build gdextension/build --config Release -j
+          test -f "addons/omnibuf/bin/${{ matrix.artifact_file }}"
+          ls -lh "addons/omnibuf/bin/${{ matrix.artifact_file }}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gdext-${{ matrix.os_label }}
+          path: addons/omnibuf/bin/${{ matrix.artifact_file }}
+
+  release:
+    name: Package AssetLib ZIP & Publish GitHub Release
+    needs: build-gdextension
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tools via mise
+        uses: jdx/mise-action@v5
+        with:
+          install: true
+
+      - name: Download cross-platform GDExtension binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: gdext-*
+          path: addons/omnibuf/bin
+          merge-multiple: true
+
+      - name: Stamp version, pack AssetLib archive, and generate SHA-256 checksums
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          python3 -c '
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          cfg = pathlib.Path("addons/omnibuf/plugin.cfg")
+          updated = re.sub(r"^version=\"[^\"]*\"$", f"version=\"{ver}\"", cfg.read_text(), flags=re.M)
+          cfg.write_text(updated)
+          ' "$VERSION"
+          ls -lh addons/omnibuf/bin/
+          just pack-addon "$TAG"
+          (cd dist && sha256sum "omnibuf-godot-${TAG}.zip" > checksums.txt)
+          cat dist/checksums.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" -R omnibuf/omnibuf-godot >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber -R omnibuf/omnibuf-godot
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes -R omnibuf/omnibuf-godot
+          fi
