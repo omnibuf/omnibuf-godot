@@ -250,12 +250,18 @@ inline void write_str_ptr(GDExtensionTypePtr r_ret, const char* data, size_t len
 }
 
 inline std::span<const uint8_t> pba_span(GDExtensionConstTypePtr pba) {
+    if (pba == nullptr) {
+        return {};
+    }
     GDExtensionInt len = 0;
     g_api.pba_size(const_cast<GDExtensionTypePtr>(pba), nullptr, &len, 0);
     if (len <= 0) {
         return {};
     }
     const uint8_t* ptr = g_api.pba_index_const(pba, 0);
+    if (ptr == nullptr) {
+        return {};
+    }
     return {ptr, static_cast<size_t>(len)};
 }
 
@@ -336,14 +342,19 @@ inline int64_t arr_get_size(GDExtensionConstTypePtr arr) {
     return len;
 }
 
-inline void arr_set_size(GDExtensionTypePtr arr, int64_t n) {
+inline bool arr_set_size(GDExtensionTypePtr arr, int64_t n) {
+    if (arr == nullptr || n < 0 || n > std::numeric_limits<int32_t>::max()) {
+        return false;
+    }
     GDExtensionInt len = n;
     const GDExtensionConstTypePtr args[1] = {&len};
     GDExtensionInt err = 0;
     g_api.arr_resize(arr, args, &err, 1);
+    return err == 0;
 }
 
 inline void dict_do_clear(GDExtensionTypePtr dict) {
+    if (dict == nullptr) return;
     g_api.dict_clear(dict, nullptr, nullptr, 0);
 }
 
@@ -453,6 +464,9 @@ inline void append_gdstr_wire(std::vector<uint8_t>& out, GDExtensionConstTypePtr
 
 inline void encode_peer_update_impl(GDExtensionConstTypePtr peer_dict, std::vector<uint8_t>& out) {
     out.clear();
+    if (peer_dict == nullptr) {
+        return;
+    }
     if (out.capacity() < 512) {
         out.reserve(512);
     }
@@ -631,17 +645,25 @@ inline bool read_u64(const uint8_t* data, size_t end, size_t& pos, uint64_t& val
     return false;
 }
 
-inline bool decode_location_dict(std::span<const uint8_t> body, GDExtensionTypePtr loc_dict) {
+inline bool decode_location_dict(std::span<const uint8_t> body,
+                                 GDExtensionTypePtr loc_dict,
+                                 uint32_t& seen,
+                                 omnibuf::DecodeState& state) {
     const uint8_t* p = body.data();
     const size_t end = body.size();
     size_t pos = 0;
-    uint32_t seen = 0;
 
     while (pos < end) {
         uint64_t tag = 0;
-        if (!read_u64(p, end, pos, tag)) return false;
+        if (!read_u64(p, end, pos, tag) || (tag >> 4) > omnibuf::MAX_FIELD_NUMBER) return false;
         const uint32_t fnum = static_cast<uint32_t>(tag >> 4);
         const uint8_t wt = static_cast<uint8_t>(tag & 0x0Fu);
+        if (fnum == 0) {
+            auto f0 = omnibuf::validate_field0(body, pos, wt, 1, state);
+            if (!f0) return false;
+            pos = f0.value();
+            continue;
+        }
         if (fnum == 1 && wt == omnibuf::WireString) {
             uint64_t n = 0;
             if (!read_u64(p, end, pos, n) || n > end - pos) return false;
@@ -691,23 +713,17 @@ inline bool decode_location_dict(std::span<const uint8_t> body, GDExtensionTypeP
             set_var_float(g_api.dict_index(loc_dict, &g_keys.longitude), static_cast<double>(fv));
             seen |= 1u << 6;
         } else {
-            auto skip = omnibuf::skip_value(body, pos, wt);
+            auto skip = omnibuf::validate_value(body, pos, wt, 1, state);
             if (!skip) return false;
             pos = skip.value();
         }
     }
-    if ((seen & 0x7Eu) != 0x7Eu) {
-        if (!(seen & (1u << 1))) set_var_ascii(g_api.dict_index(loc_dict, &g_keys.region), "", 0);
-        if (!(seen & (1u << 2))) set_var_ascii(g_api.dict_index(loc_dict, &g_keys.datacenter), "", 0);
-        if (!(seen & (1u << 3))) set_var_ascii(g_api.dict_index(loc_dict, &g_keys.city), "", 0);
-        if (!(seen & (1u << 4))) set_var_int(g_api.dict_index(loc_dict, &g_keys.rack), 0);
-        if (!(seen & (1u << 5))) set_var_float(g_api.dict_index(loc_dict, &g_keys.latitude), 0.0);
-        if (!(seen & (1u << 6))) set_var_float(g_api.dict_index(loc_dict, &g_keys.longitude), 0.0);
-    }
     return true;
 }
 
-inline bool decode_neighbor_dict(std::span<const uint8_t> body, GDExtensionTypePtr nb_dict) {
+inline bool decode_neighbor_dict(std::span<const uint8_t> body,
+                                 GDExtensionTypePtr nb_dict,
+                                 omnibuf::DecodeState& state) {
     const uint8_t* p = body.data();
     const size_t end = body.size();
     size_t pos = 0;
@@ -715,9 +731,15 @@ inline bool decode_neighbor_dict(std::span<const uint8_t> body, GDExtensionTypeP
 
     while (pos < end) {
         uint64_t tag = 0;
-        if (!read_u64(p, end, pos, tag)) return false;
+        if (!read_u64(p, end, pos, tag) || (tag >> 4) > omnibuf::MAX_FIELD_NUMBER) return false;
         const uint32_t fnum = static_cast<uint32_t>(tag >> 4);
         const uint8_t wt = static_cast<uint8_t>(tag & 0x0Fu);
+        if (fnum == 0) {
+            auto f0 = omnibuf::validate_field0(body, pos, wt, 2, state);
+            if (!f0) return false;
+            pos = f0.value();
+            continue;
+        }
         if (fnum == 1 && wt == omnibuf::WireUint) {
             uint64_t v = 0;
             if (!read_u64(p, end, pos, v)) return false;
@@ -742,7 +764,7 @@ inline bool decode_neighbor_dict(std::span<const uint8_t> body, GDExtensionTypeP
                          wt == omnibuf::WireBoolTrue);
             seen |= 1u << 4;
         } else {
-            auto skip = omnibuf::skip_value(body, pos, wt);
+            auto skip = omnibuf::validate_value(body, pos, wt, 2, state);
             if (!skip) return false;
             pos = skip.value();
         }
@@ -757,8 +779,16 @@ inline bool decode_neighbor_dict(std::span<const uint8_t> body, GDExtensionTypeP
 }
 
 inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtensionTypePtr out_dict) {
+    if (out_dict == nullptr) return;
     dict_do_clear(out_dict);
+
+    omnibuf::DecodeState state{};
+    if (packet.size() > state.opts.max_message_bytes) {
+        return;
+    }
+
     uint32_t seen = 0;
+    uint32_t loc_seen = 0;
 
     GDArray tags_arr{};
     g_api.arr_ctor(&tags_arr, nullptr);
@@ -775,14 +805,20 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
 
     while (pos < end) {
         uint64_t tag = 0;
-        if (!read_u64(p, end, pos, tag)) break;
+        if (!read_u64(p, end, pos, tag) || (tag >> 4) > omnibuf::MAX_FIELD_NUMBER) goto fail;
         const uint32_t fnum = static_cast<uint32_t>(tag >> 4);
         const uint8_t wt = static_cast<uint8_t>(tag & 0x0Fu);
+        if (fnum == 0) {
+            auto f0 = omnibuf::validate_field0(packet, pos, wt, 0, state);
+            if (!f0) goto fail;
+            pos = f0.value();
+            continue;
+        }
         switch (fnum) {
             case 1:
                 if (wt == omnibuf::WireUint) {
                     uint64_t v = 0;
-                    if (!read_u64(p, end, pos, v)) goto done;
+                    if (!read_u64(p, end, pos, v)) goto fail;
                     set_var_int(g_api.dict_index(out_dict, &g_keys.asn), static_cast<uint32_t>(v));
                     seen |= 1u << 1;
                     continue;
@@ -791,10 +827,10 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
             case 2:
                 if (wt == omnibuf::WireString) {
                     uint64_t n = 0;
-                    if (!read_u64(p, end, pos, n) || n > end - pos) goto done;
+                    if (!read_u64(p, end, pos, n) || n > end - pos) goto fail;
                     if (!set_var_checked_utf8(g_api.dict_index(out_dict, &g_keys.router_id),
                                               p + pos, static_cast<size_t>(n))) {
-                        goto done;
+                        goto fail;
                     }
                     pos += static_cast<size_t>(n);
                     seen |= 1u << 2;
@@ -812,7 +848,7 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
             case 4:
                 if (wt == omnibuf::WireUint) {
                     uint64_t v = 0;
-                    if (!read_u64(p, end, pos, v)) goto done;
+                    if (!read_u64(p, end, pos, v)) goto fail;
                     set_var_int(g_api.dict_index(out_dict, &g_keys.uptime_sec),
                                 static_cast<int64_t>(v));
                     seen |= 1u << 4;
@@ -822,7 +858,7 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
             case 5:
                 if (wt == omnibuf::WireSint) {
                     uint64_t u = 0;
-                    if (!read_u64(p, end, pos, u)) goto done;
+                    if (!read_u64(p, end, pos, u)) goto fail;
                     set_var_int(g_api.dict_index(out_dict, &g_keys.rssi_dbm),
                                 static_cast<int32_t>(omnibuf::decode_zigzag(u)));
                     seen |= 1u << 5;
@@ -831,7 +867,7 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
                 break;
             case 6:
                 if (wt == omnibuf::WireFloat64) {
-                    if (pos + 8 > end) goto done;
+                    if (pos + 8 > end) goto fail;
                     uint64_t bits = omnibuf::read_u64_le(p + pos);
                     pos += 8;
                     double dv = 0.0;
@@ -844,52 +880,67 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
             case 7:
                 if (wt == omnibuf::WireArray) {
                     uint64_t blen = 0;
-                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto done;
+                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto fail;
                     const size_t bend = pos + static_cast<size_t>(blen);
-                    if (pos >= bend || p[pos++] != omnibuf::WireString) goto done;
+                    if (pos >= bend || p[pos++] != omnibuf::WireString) goto fail;
                     uint64_t cnt = 0;
-                    if (!read_u64(p, bend, pos, cnt) || cnt > bend - pos) goto done;
-                    arr_set_size(&tags_arr, static_cast<int64_t>(cnt));
+                    if (!read_u64(p, bend, pos, cnt) || cnt > bend - pos) goto fail;
+                    if (!state.charge_elements(static_cast<size_t>(cnt))) goto fail;
+                    const int64_t old_sz = arr_get_size(&tags_arr);
+                    if (cnt > static_cast<uint64_t>(std::numeric_limits<int32_t>::max() - old_sz)) {
+                        goto fail;
+                    }
+                    if (!arr_set_size(&tags_arr, old_sz + static_cast<int64_t>(cnt))) goto fail;
                     for (uint64_t i = 0; i < cnt; ++i) {
                         uint64_t slen = 0;
-                        if (!read_u64(p, bend, pos, slen) || slen > bend - pos) goto done;
+                        if (!read_u64(p, bend, pos, slen) || slen > bend - pos) goto fail;
                         if (!set_var_checked_utf8(
-                                g_api.arr_index(&tags_arr, static_cast<GDExtensionInt>(i)),
+                                g_api.arr_index(
+                                    &tags_arr,
+                                    static_cast<GDExtensionInt>(old_sz + static_cast<int64_t>(i))),
                                 p + pos, static_cast<size_t>(slen))) {
-                            goto done;
+                            goto fail;
                         }
                         pos += static_cast<size_t>(slen);
                     }
-                    pos = bend;
+                    if (pos != bend) goto fail;
                     continue;
                 }
                 break;
             case 8:
                 if (wt == omnibuf::WireArray) {
                     uint64_t blen = 0;
-                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto done;
+                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto fail;
                     const size_t bend = pos + static_cast<size_t>(blen);
-                    if (pos >= bend || p[pos++] != omnibuf::WireUint) goto done;
+                    if (pos >= bend || p[pos++] != omnibuf::WireUint) goto fail;
                     uint64_t cnt = 0;
-                    if (!read_u64(p, bend, pos, cnt) || cnt > bend - pos) goto done;
-                    arr_set_size(&prefixes_arr, static_cast<int64_t>(cnt));
+                    if (!read_u64(p, bend, pos, cnt) || cnt > bend - pos) goto fail;
+                    if (!state.charge_elements(static_cast<size_t>(cnt))) goto fail;
+                    const int64_t old_sz = arr_get_size(&prefixes_arr);
+                    if (cnt > static_cast<uint64_t>(std::numeric_limits<int32_t>::max() - old_sz)) {
+                        goto fail;
+                    }
+                    if (!arr_set_size(&prefixes_arr, old_sz + static_cast<int64_t>(cnt))) goto fail;
                     for (uint64_t i = 0; i < cnt; ++i) {
                         uint64_t u = 0;
-                        if (!read_u64(p, bend, pos, u)) goto done;
-                        set_var_int(g_api.arr_index(&prefixes_arr, static_cast<GDExtensionInt>(i)),
-                                    static_cast<uint32_t>(u));
+                        if (!read_u64(p, bend, pos, u)) goto fail;
+                        set_var_int(
+                            g_api.arr_index(
+                                &prefixes_arr,
+                                static_cast<GDExtensionInt>(old_sz + static_cast<int64_t>(i))),
+                            static_cast<uint32_t>(u));
                     }
-                    pos = bend;
+                    if (pos != bend) goto fail;
                     continue;
                 }
                 break;
             case 9:
                 if (wt == omnibuf::WireSubMsg) {
                     uint64_t blen = 0;
-                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto done;
+                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto fail;
                     if (!decode_location_dict(packet.subspan(pos, static_cast<size_t>(blen)),
-                                              &loc_dict)) {
-                        goto done;
+                                              &loc_dict, loc_seen, state)) {
+                        goto fail;
                     }
                     pos += static_cast<size_t>(blen);
                     continue;
@@ -898,37 +949,45 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
             case 10:
                 if (wt == omnibuf::WireArray) {
                     uint64_t blen = 0;
-                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto done;
+                    if (!read_u64(p, end, pos, blen) || blen > end - pos) goto fail;
                     const size_t bend = pos + static_cast<size_t>(blen);
-                    if (pos >= bend || p[pos++] != omnibuf::WireSubMsg) goto done;
+                    if (pos >= bend || p[pos++] != omnibuf::WireSubMsg) goto fail;
                     uint64_t cnt = 0;
-                    if (!read_u64(p, bend, pos, cnt) || cnt > bend - pos) goto done;
-                    arr_set_size(&neighbors_arr, static_cast<int64_t>(cnt));
+                    if (!read_u64(p, bend, pos, cnt) || cnt > bend - pos) goto fail;
+                    if (!state.charge_elements(static_cast<size_t>(cnt))) goto fail;
+                    const int64_t old_sz = arr_get_size(&neighbors_arr);
+                    if (cnt > static_cast<uint64_t>(std::numeric_limits<int32_t>::max() - old_sz)) {
+                        goto fail;
+                    }
+                    if (!arr_set_size(&neighbors_arr, old_sz + static_cast<int64_t>(cnt))) {
+                        goto fail;
+                    }
                     for (uint64_t i = 0; i < cnt; ++i) {
                         uint64_t elen = 0;
-                        if (!read_u64(p, bend, pos, elen) || elen > bend - pos) goto done;
+                        if (!read_u64(p, bend, pos, elen) || elen > bend - pos) goto fail;
                         GDDictionary nb{};
                         g_api.dict_ctor(&nb, nullptr);
                         if (!decode_neighbor_dict(packet.subspan(pos, static_cast<size_t>(elen)),
-                                                  &nb)) {
+                                                  &nb, state)) {
                             g_api.dict_dtor(&nb);
-                            goto done;
+                            goto fail;
                         }
-                        GDExtensionVariantPtr slot =
-                            g_api.arr_index(&neighbors_arr, static_cast<GDExtensionInt>(i));
+                        GDExtensionVariantPtr slot = g_api.arr_index(
+                            &neighbors_arr,
+                            static_cast<GDExtensionInt>(old_sz + static_cast<int64_t>(i)));
                         g_api.var_destroy(slot);
                         g_api.var_from_dict(slot, &nb);
                         g_api.dict_dtor(&nb);
                         pos += static_cast<size_t>(elen);
                     }
-                    pos = bend;
+                    if (pos != bend) goto fail;
                     continue;
                 }
                 break;
             case 11:
                 if (wt == omnibuf::WireUint) {
                     uint64_t v = 0;
-                    if (!read_u64(p, end, pos, v)) goto done;
+                    if (!read_u64(p, end, pos, v)) goto fail;
                     set_var_int(g_api.dict_index(out_dict, &g_keys.sequence),
                                 static_cast<int64_t>(v));
                     seen |= 1u << 11;
@@ -938,12 +997,11 @@ inline void decode_peer_update_impl(std::span<const uint8_t> packet, GDExtension
             default:
                 break;
         }
-        auto skip = omnibuf::skip_value(packet, pos, wt);
-        if (!skip) break;
+        auto skip = omnibuf::validate_value(packet, pos, wt, 0, state);
+        if (!skip) goto fail;
         pos = skip.value();
     }
 
-done:
     if ((seen & 0x87Eu) != 0x87Eu) {
         if (!(seen & (1u << 1))) set_var_int(g_api.dict_index(out_dict, &g_keys.asn), 0);
         if (!(seen & (1u << 2))) set_var_ascii(g_api.dict_index(out_dict, &g_keys.router_id), "", 0);
@@ -952,6 +1010,14 @@ done:
         if (!(seen & (1u << 5))) set_var_int(g_api.dict_index(out_dict, &g_keys.rssi_dbm), 0);
         if (!(seen & (1u << 6))) set_var_float(g_api.dict_index(out_dict, &g_keys.cpu_load), 0.0);
         if (!(seen & (1u << 11))) set_var_int(g_api.dict_index(out_dict, &g_keys.sequence), 0);
+    }
+    if (loc_seen != 0 && (loc_seen & 0x7Eu) != 0x7Eu) {
+        if (!(loc_seen & (1u << 1))) set_var_ascii(g_api.dict_index(&loc_dict, &g_keys.region), "", 0);
+        if (!(loc_seen & (1u << 2))) set_var_ascii(g_api.dict_index(&loc_dict, &g_keys.datacenter), "", 0);
+        if (!(loc_seen & (1u << 3))) set_var_ascii(g_api.dict_index(&loc_dict, &g_keys.city), "", 0);
+        if (!(loc_seen & (1u << 4))) set_var_int(g_api.dict_index(&loc_dict, &g_keys.rack), 0);
+        if (!(loc_seen & (1u << 5))) set_var_float(g_api.dict_index(&loc_dict, &g_keys.latitude), 0.0);
+        if (!(loc_seen & (1u << 6))) set_var_float(g_api.dict_index(&loc_dict, &g_keys.longitude), 0.0);
     }
     {
         GDExtensionVariantPtr tslot = g_api.dict_index(out_dict, &g_keys.tags);
@@ -974,40 +1040,59 @@ done:
         g_api.var_from_arr(nslot, &neighbors_arr);
         g_api.arr_dtor(&neighbors_arr);
     }
+    return;
+
+fail:
+    g_api.arr_dtor(&tags_arr);
+    g_api.arr_dtor(&prefixes_arr);
+    g_api.dict_dtor(&loc_dict);
+    g_api.arr_dtor(&neighbors_arr);
+    dict_do_clear(out_dict);
 }
 
 // ============================================================================
 // General Self-Describing Dictionary Codec (Field #0 SchemaMeta + Scalars/Nested)
 // ============================================================================
 
-inline void encode_dict_body(GDExtensionConstTypePtr dict, std::vector<uint8_t>& out, int depth);
+inline uintptr_t dict_identity(GDExtensionConstTypePtr dict) noexcept {
+    if (dict == nullptr) return 0;
+    uintptr_t handle = 0;
+    std::memcpy(&handle, dict, sizeof(handle));
+    return handle;
+}
 
-inline void encode_variant_field_native(uint32_t fnum,
+inline bool encode_dict_body(GDExtensionConstTypePtr dict,
+                             std::vector<uint8_t>& out,
+                             int depth,
+                             std::vector<uintptr_t>& visiting);
+
+inline bool encode_variant_field_native(uint32_t fnum,
                                         GDExtensionConstVariantPtr val,
                                         std::vector<uint8_t>& out,
-                                        int depth) {
-    if (val == nullptr || depth > 32) return;
+                                        int depth,
+                                        std::vector<uintptr_t>& visiting) {
+    if (val == nullptr || depth > 32) return false;
     switch (g_api.var_get_type(val)) {
         case GDEXTENSION_VARIANT_TYPE_BOOL:
             omnibuf::append_tag(
                 out, fnum, var_as_bool(val) ? omnibuf::WireBoolTrue : omnibuf::WireBoolFalse);
-            break;
+            return true;
         case GDEXTENSION_VARIANT_TYPE_INT:
             omnibuf::append_tag(out, fnum, omnibuf::WireSint);
             omnibuf::append_varint(out, omnibuf::encode_zigzag(var_as_int(val)));
-            break;
+            return true;
         case GDEXTENSION_VARIANT_TYPE_FLOAT: {
             omnibuf::append_tag(out, fnum, omnibuf::WireFloat64);
             const double d = var_as_float(val);
             uint64_t bits = 0;
             std::memcpy(&bits, &d, 8);
             omnibuf::append_u64_le(out, bits);
-            break;
+            return true;
         }
         case GDEXTENSION_VARIANT_TYPE_STRING:
             omnibuf::append_tag(out, fnum, omnibuf::WireString);
             append_gdstr_wire(out, var_as_str_ptr(val));
-            break;
+            return true;
         case GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY: {
             auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(val)));
             omnibuf::append_tag(out, fnum, omnibuf::WireBytes);
@@ -1015,30 +1100,43 @@ inline void encode_variant_field_native(uint32_t fnum,
             if (!sp.empty()) {
                 out.insert(out.end(), sp.begin(), sp.end());
             }
-            break;
+            return true;
         }
         case GDEXTENSION_VARIANT_TYPE_DICTIONARY: {
+            if (depth + 1 > 32) return false;
             omnibuf::append_tag(out, fnum, omnibuf::WireSubMsg);
             const size_t slot = out.size();
             out.resize(slot + 2);
-            encode_dict_body(var_as_dict_ptr(val), out, depth + 1);
+            if (!encode_dict_body(var_as_dict_ptr(val), out, depth + 1, visiting)) {
+                return false;
+            }
             omnibuf::backpatch_container_len(out, slot);
-            break;
+            return true;
         }
         default:
-            break;
+            return false;
     }
 }
 
-inline void encode_dict_body(GDExtensionConstTypePtr dict, std::vector<uint8_t>& out, int depth) {
-    if (dict == nullptr || depth > 32) return;
+inline bool encode_dict_body(GDExtensionConstTypePtr dict,
+                             std::vector<uint8_t>& out,
+                             int depth,
+                             std::vector<uintptr_t>& visiting) {
+    if (dict == nullptr || depth > 32) return false;
+    const uintptr_t id = dict_identity(dict);
+    if (id != 0 && std::find(visiting.begin(), visiting.end(), id) != visiting.end()) {
+        return false;
+    }
+    visiting.push_back(id);
+
     GDArray keys_arr{};
     g_api.arr_ctor(&keys_arr, nullptr);
     g_api.dict_keys(const_cast<GDExtensionTypePtr>(dict), nullptr, &keys_arr, 0);
     const int64_t count = arr_get_size(&keys_arr);
     if (count <= 0) {
         g_api.arr_dtor(&keys_arr);
-        return;
+        visiting.pop_back();
+        return true;
     }
     struct Entry {
         std::string key;
@@ -1049,12 +1147,13 @@ inline void encode_dict_body(GDExtensionConstTypePtr dict, std::vector<uint8_t>&
     for (int64_t i = 0; i < count; ++i) {
         GDExtensionVariantPtr kv = g_api.arr_index_const(&keys_arr, i);
         GDExtensionConstTypePtr sp = var_as_str_ptr(kv);
-        std::string kstr;
-        if (sp != nullptr) {
-            auto sv = gdstr_to_utf8_scratch(sp);
-            kstr.assign(sv.data(), sv.size());
+        if (sp == nullptr) {
+            g_api.arr_dtor(&keys_arr);
+            visiting.pop_back();
+            return false;
         }
-        entries.push_back({std::move(kstr), g_api.dict_index_const(dict, kv)});
+        auto sv = gdstr_to_utf8_scratch(sp);
+        entries.push_back({std::string(sv.data(), sv.size()), g_api.dict_index_const(dict, kv)});
     }
     std::sort(entries.begin(), entries.end(),
               [](const Entry& a, const Entry& b) { return a.key < b.key; });
@@ -1078,59 +1177,93 @@ inline void encode_dict_body(GDExtensionConstTypePtr dict, std::vector<uint8_t>&
     omnibuf::backpatch_container_len(out, f0_slot);
 
     for (size_t i = 0; i < entries.size(); ++i) {
-        encode_variant_field_native(static_cast<uint32_t>(i + 1), entries[i].val, out, depth);
+        if (!encode_variant_field_native(static_cast<uint32_t>(i + 1), entries[i].val, out, depth,
+                                         visiting)) {
+            g_api.arr_dtor(&keys_arr);
+            visiting.pop_back();
+            return false;
+        }
     }
     g_api.arr_dtor(&keys_arr);
+    visiting.pop_back();
+    return true;
 }
 
-inline void blind_value_to_variant(const omnibuf::BlindValue& val, GDExtensionVariantPtr dst);
+inline bool blind_value_to_variant(const omnibuf::BlindValue& val, GDExtensionVariantPtr dst);
 
-inline void blind_obj_to_dict(const omnibuf::BlindObject& obj, GDExtensionTypePtr dict) {
+inline bool blind_obj_to_dict(const omnibuf::BlindObject& obj, GDExtensionTypePtr dict) {
     dict_do_clear(dict);
     for (const auto& [k, v] : obj) {
         GDVariant key_var = make_str_variant(k.data(), k.size());
         GDExtensionVariantPtr slot = g_api.dict_index(dict, &key_var);
-        blind_value_to_variant(v, slot);
+        const bool ok = blind_value_to_variant(v, slot);
         g_api.var_destroy(&key_var);
+        if (!ok) {
+            dict_do_clear(dict);
+            return false;
+        }
     }
+    return true;
 }
 
-inline void blind_value_to_variant(const omnibuf::BlindValue& val, GDExtensionVariantPtr dst) {
-    std::visit(
-        [dst](const auto& x) {
+inline bool blind_value_to_variant(const omnibuf::BlindValue& val, GDExtensionVariantPtr dst) {
+    return std::visit(
+        [dst](const auto& x) -> bool {
             using T = std::decay_t<decltype(x)>;
             if constexpr (std::is_same_v<T, uint64_t>) {
                 set_var_int(dst, static_cast<int64_t>(x));
+                return true;
             } else if constexpr (std::is_same_v<T, int64_t>) {
                 set_var_int(dst, x);
+                return true;
             } else if constexpr (std::is_same_v<T, bool>) {
                 set_var_bool(dst, x);
+                return true;
             } else if constexpr (std::is_same_v<T, float>) {
                 set_var_float(dst, static_cast<double>(x));
+                return true;
             } else if constexpr (std::is_same_v<T, double>) {
                 set_var_float(dst, x);
+                return true;
             } else if constexpr (std::is_same_v<T, std::string>) {
                 set_var_utf8(dst, x.data(), x.size());
+                return true;
             } else if constexpr (std::is_same_v<T, omnibuf::BlindBytes>) {
                 set_var_pba(dst, x.data.data(), x.data.size());
+                return true;
             } else if constexpr (std::is_same_v<T, omnibuf::BlindArray>) {
                 GDArray arr{};
                 g_api.arr_ctor(&arr, nullptr);
-                arr_set_size(&arr, static_cast<int64_t>(x.size()));
+                if (!arr_set_size(&arr, static_cast<int64_t>(x.size()))) {
+                    g_api.arr_dtor(&arr);
+                    return false;
+                }
                 for (size_t i = 0; i < x.size(); ++i) {
-                    blind_value_to_variant(x[i],
-                                           g_api.arr_index(&arr, static_cast<GDExtensionInt>(i)));
+                    if (!blind_value_to_variant(
+                            x[i], g_api.arr_index(&arr, static_cast<GDExtensionInt>(i)))) {
+                        g_api.arr_dtor(&arr);
+                        return false;
+                    }
                 }
                 g_api.var_destroy(dst);
                 g_api.var_from_arr(dst, &arr);
                 g_api.arr_dtor(&arr);
+                return true;
             } else if constexpr (std::is_same_v<T, omnibuf::BlindObject>) {
                 GDDictionary sub{};
                 g_api.dict_ctor(&sub, nullptr);
-                blind_obj_to_dict(x, &sub);
+                if (!blind_obj_to_dict(x, &sub)) {
+                    g_api.dict_dtor(&sub);
+                    return false;
+                }
                 g_api.var_destroy(dst);
                 g_api.var_from_dict(dst, &sub);
                 g_api.dict_dtor(&sub);
+                return true;
+            } else {
+                g_api.var_destroy(dst);
+                g_api.var_new_nil(dst);
+                return true;
             }
         },
         val.v);
@@ -1140,11 +1273,19 @@ inline void blind_value_to_variant(const omnibuf::BlindValue& val, GDExtensionVa
 // Opaque Header-Hop & In-Place Splicing (C++20 SIMD)
 // ============================================================================
 
+inline bool is_valid_field_number(int64_t fnum) noexcept {
+    return fnum >= 1 && fnum <= static_cast<int64_t>(omnibuf::MAX_FIELD_NUMBER);
+}
+
 inline void splice_single_field_raw(std::span<const uint8_t> src,
                                     uint32_t target_fnum,
                                     std::span<const uint8_t> replacement,
                                     std::vector<uint8_t>& out) {
     out.clear();
+    if (target_fnum < 1 || target_fnum > omnibuf::MAX_FIELD_NUMBER) {
+        out.assign(src.begin(), src.end());
+        return;
+    }
     out.reserve(src.size() + replacement.size() + 16);
     const uint8_t* p = src.data();
     const size_t end = src.size();
@@ -1155,7 +1296,7 @@ inline void splice_single_field_raw(std::span<const uint8_t> src,
     while (pos < end) {
         const size_t field_start = pos;
         uint64_t tag = 0;
-        if (!read_u64(p, end, pos, tag)) {
+        if (!read_u64(p, end, pos, tag) || (tag >> 4) > omnibuf::MAX_FIELD_NUMBER) {
             out.assign(src.begin(), src.end());
             return;
         }
@@ -1189,11 +1330,17 @@ inline void splice_single_field_raw(std::span<const uint8_t> src,
 }
 
 inline void splice_grow_nested_string_impl(std::span<const uint8_t> src,
-                                           uint32_t submsg_fnum,
-                                           uint32_t inner_fnum,
+                                           int64_t submsg_fnum_i64,
+                                           int64_t inner_fnum_i64,
                                            std::string_view new_str,
                                            std::vector<uint8_t>& out) {
-    auto [sub_slice, ok] = omnibuf::locate_last_submsg_slice(src, submsg_fnum);
+    if (!is_valid_field_number(submsg_fnum_i64) || !is_valid_field_number(inner_fnum_i64)) {
+        out.assign(src.begin(), src.end());
+        return;
+    }
+    const uint32_t submsg_fnum = static_cast<uint32_t>(submsg_fnum_i64);
+    const uint32_t inner_fnum = static_cast<uint32_t>(inner_fnum_i64);
+    auto [sub_merged, ok] = omnibuf::read_submsg(src, submsg_fnum);
     if (!ok) {
         out.assign(src.begin(), src.end());
         return;
@@ -1205,7 +1352,7 @@ inline void splice_grow_nested_string_impl(std::span<const uint8_t> src,
     inner_patch.insert(inner_patch.end(), new_str.begin(), new_str.end());
 
     std::vector<uint8_t> new_sub_body;
-    splice_single_field_raw(sub_slice, inner_fnum, inner_patch, new_sub_body);
+    splice_single_field_raw(sub_merged, inner_fnum, inner_patch, new_sub_body);
 
     std::vector<uint8_t> outer_patch;
     outer_patch.reserve(new_sub_body.size() + 16);
@@ -1219,6 +1366,42 @@ inline void splice_grow_nested_string_impl(std::span<const uint8_t> src,
 // ============================================================================
 // Method Bindings (ptrcall + dynamic call)
 // ============================================================================
+
+inline bool validate_call_argc(GDExtensionInt p_argc,
+                               GDExtensionInt expected,
+                               GDExtensionCallError* r_err) {
+    if (p_argc < expected) {
+        if (r_err != nullptr) {
+            r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+            r_err->expected = static_cast<int32_t>(expected);
+        }
+        return false;
+    }
+    if (p_argc > expected) {
+        if (r_err != nullptr) {
+            r_err->error = GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
+            r_err->expected = static_cast<int32_t>(expected);
+        }
+        return false;
+    }
+    return true;
+}
+
+inline bool validate_call_arg(const GDExtensionConstVariantPtr* p_args,
+                              int32_t i,
+                              GDExtensionVariantType expected_type,
+                              GDExtensionCallError* r_err) {
+    if (p_args == nullptr || p_args[i] == nullptr ||
+        g_api.var_get_type(p_args[i]) != expected_type) {
+        if (r_err != nullptr) {
+            r_err->error = GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
+            r_err->argument = i;
+            r_err->expected = static_cast<int32_t>(expected_type);
+        }
+        return false;
+    }
+    return true;
+}
 
 void ptrcall_encode_peer_update(void*,
                                 GDExtensionClassInstancePtr,
@@ -1234,12 +1417,14 @@ void call_encode_peer_update(void*,
                              GDExtensionInt p_argc,
                              GDExtensionVariantPtr r_ret,
                              GDExtensionCallError* r_err) {
-    if (p_argc != 1) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 1, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_DICTIONARY, r_err)) {
         return;
     }
     encode_peer_update_impl(var_as_dict_ptr(p_args[0]), g_scratch);
-    set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    if (r_ret != nullptr) {
+        set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    }
 }
 
 void ptrcall_decode_peer_update(void*,
@@ -1255,16 +1440,18 @@ void call_decode_peer_update(void*,
                              GDExtensionInt p_argc,
                              GDExtensionVariantPtr r_ret,
                              GDExtensionCallError* r_err) {
-    if (p_argc != 1) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 1, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err)) {
         return;
     }
     GDDictionary d{};
     g_api.dict_ctor(&d, nullptr);
     auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
     decode_peer_update_impl(sp, &d);
-    g_api.var_destroy(r_ret);
-    g_api.var_from_dict(r_ret, &d);
+    if (r_ret != nullptr) {
+        g_api.var_destroy(r_ret);
+        g_api.var_from_dict(r_ret, &d);
+    }
     g_api.dict_dtor(&d);
 }
 
@@ -1273,7 +1460,10 @@ void ptrcall_encode_dict(void*,
                          const GDExtensionConstTypePtr* p_args,
                          GDExtensionTypePtr r_ret) {
     g_scratch.clear();
-    encode_dict_body(p_args[0], g_scratch, 0);
+    std::vector<uintptr_t> visiting;
+    if (!encode_dict_body(p_args[0], g_scratch, 0, visiting)) {
+        g_scratch.clear();
+    }
     write_pba_ptr(r_ret, g_scratch.data(), g_scratch.size());
 }
 
@@ -1283,13 +1473,18 @@ void call_encode_dict(void*,
                       GDExtensionInt p_argc,
                       GDExtensionVariantPtr r_ret,
                       GDExtensionCallError* r_err) {
-    if (p_argc != 1) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 1, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_DICTIONARY, r_err)) {
         return;
     }
     g_scratch.clear();
-    encode_dict_body(var_as_dict_ptr(p_args[0]), g_scratch, 0);
-    set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    std::vector<uintptr_t> visiting;
+    if (!encode_dict_body(var_as_dict_ptr(p_args[0]), g_scratch, 0, visiting)) {
+        g_scratch.clear();
+    }
+    if (r_ret != nullptr) {
+        set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    }
 }
 
 void ptrcall_decode_dict(void*,
@@ -1299,7 +1494,7 @@ void ptrcall_decode_dict(void*,
     dict_do_clear(r_ret);
     auto res = omnibuf::decode_blind(pba_span(p_args[0]));
     if (res) {
-        blind_obj_to_dict(res.value(), r_ret);
+        (void)blind_obj_to_dict(res.value(), r_ret);
     }
 }
 
@@ -1309,8 +1504,8 @@ void call_decode_dict(void*,
                       GDExtensionInt p_argc,
                       GDExtensionVariantPtr r_ret,
                       GDExtensionCallError* r_err) {
-    if (p_argc != 1) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 1, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err)) {
         return;
     }
     GDDictionary d{};
@@ -1318,10 +1513,12 @@ void call_decode_dict(void*,
     auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
     auto res = omnibuf::decode_blind(sp);
     if (res) {
-        blind_obj_to_dict(res.value(), &d);
+        (void)blind_obj_to_dict(res.value(), &d);
     }
-    g_api.var_destroy(r_ret);
-    g_api.var_from_dict(r_ret, &d);
+    if (r_ret != nullptr) {
+        g_api.var_destroy(r_ret);
+        g_api.var_from_dict(r_ret, &d);
+    }
     g_api.dict_dtor(&d);
 }
 
@@ -1330,8 +1527,14 @@ void ptrcall_opaque_get_nested_string(void*,
                                       const GDExtensionConstTypePtr* p_args,
                                       GDExtensionTypePtr r_ret) {
     const auto sp = pba_span(p_args[0]);
-    const uint32_t sub_fnum = static_cast<uint32_t>(*static_cast<const int64_t*>(p_args[1]));
-    const uint32_t inner_fnum = static_cast<uint32_t>(*static_cast<const int64_t*>(p_args[2]));
+    const int64_t sub_i64 = *static_cast<const int64_t*>(p_args[1]);
+    const int64_t inner_i64 = *static_cast<const int64_t*>(p_args[2]);
+    if (!is_valid_field_number(sub_i64) || !is_valid_field_number(inner_i64)) {
+        write_str_ptr(r_ret, "", 0);
+        return;
+    }
+    const uint32_t sub_fnum = static_cast<uint32_t>(sub_i64);
+    const uint32_t inner_fnum = static_cast<uint32_t>(inner_i64);
     auto [sub, ok] = omnibuf::locate_last_submsg_slice(sp, sub_fnum);
     if (!ok) {
         write_str_ptr(r_ret, "", 0);
@@ -1351,20 +1554,30 @@ void call_opaque_get_nested_string(void*,
                                    GDExtensionInt p_argc,
                                    GDExtensionVariantPtr r_ret,
                                    GDExtensionCallError* r_err) {
-    if (p_argc != 3) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 3, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err) ||
+        !validate_call_arg(p_args, 1, GDEXTENSION_VARIANT_TYPE_INT, r_err) ||
+        !validate_call_arg(p_args, 2, GDEXTENSION_VARIANT_TYPE_INT, r_err)) {
         return;
     }
     const auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
-    const uint32_t sub_fnum = static_cast<uint32_t>(var_as_int(p_args[1]));
-    const uint32_t inner_fnum = static_cast<uint32_t>(var_as_int(p_args[2]));
+    const int64_t sub_i64 = var_as_int(p_args[1]);
+    const int64_t inner_i64 = var_as_int(p_args[2]);
+    if (!is_valid_field_number(sub_i64) || !is_valid_field_number(inner_i64)) {
+        if (r_ret != nullptr) set_var_utf8(r_ret, "", 0);
+        return;
+    }
+    const uint32_t sub_fnum = static_cast<uint32_t>(sub_i64);
+    const uint32_t inner_fnum = static_cast<uint32_t>(inner_i64);
     auto [sub, ok] = omnibuf::locate_last_submsg_slice(sp, sub_fnum);
     if (!ok) {
-        set_var_utf8(r_ret, "", 0);
+        if (r_ret != nullptr) set_var_utf8(r_ret, "", 0);
         return;
     }
     auto [sv, found] = omnibuf::read_string_view(sub, inner_fnum);
-    set_var_utf8(r_ret, found ? sv.data() : "", found ? sv.size() : 0);
+    if (r_ret != nullptr) {
+        set_var_utf8(r_ret, found ? sv.data() : "", found ? sv.size() : 0);
+    }
 }
 
 void ptrcall_opaque_get_uint(void*,
@@ -1372,8 +1585,12 @@ void ptrcall_opaque_get_uint(void*,
                              const GDExtensionConstTypePtr* p_args,
                              GDExtensionTypePtr r_ret) {
     const auto sp = pba_span(p_args[0]);
-    const uint32_t fnum = static_cast<uint32_t>(*static_cast<const int64_t*>(p_args[1]));
-    auto [val, ok] = omnibuf::read_uint(sp, fnum);
+    const int64_t fnum_i64 = *static_cast<const int64_t*>(p_args[1]);
+    if (!is_valid_field_number(fnum_i64)) {
+        *static_cast<int64_t*>(r_ret) = 0;
+        return;
+    }
+    auto [val, ok] = omnibuf::read_uint(sp, static_cast<uint32_t>(fnum_i64));
     *static_cast<int64_t*>(r_ret) = ok ? static_cast<int64_t>(val) : 0;
 }
 
@@ -1383,14 +1600,21 @@ void call_opaque_get_uint(void*,
                           GDExtensionInt p_argc,
                           GDExtensionVariantPtr r_ret,
                           GDExtensionCallError* r_err) {
-    if (p_argc != 2) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 2, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err) ||
+        !validate_call_arg(p_args, 1, GDEXTENSION_VARIANT_TYPE_INT, r_err)) {
         return;
     }
     const auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
-    const uint32_t fnum = static_cast<uint32_t>(var_as_int(p_args[1]));
-    auto [val, ok] = omnibuf::read_uint(sp, fnum);
-    set_var_int(r_ret, ok ? static_cast<int64_t>(val) : 0);
+    const int64_t fnum_i64 = var_as_int(p_args[1]);
+    if (!is_valid_field_number(fnum_i64)) {
+        if (r_ret != nullptr) set_var_int(r_ret, 0);
+        return;
+    }
+    auto [val, ok] = omnibuf::read_uint(sp, static_cast<uint32_t>(fnum_i64));
+    if (r_ret != nullptr) {
+        set_var_int(r_ret, ok ? static_cast<int64_t>(val) : 0);
+    }
 }
 
 void ptrcall_opaque_splice_uint(void*,
@@ -1398,7 +1622,12 @@ void ptrcall_opaque_splice_uint(void*,
                                 const GDExtensionConstTypePtr* p_args,
                                 GDExtensionTypePtr r_ret) {
     const auto sp = pba_span(p_args[0]);
-    const uint32_t fnum = static_cast<uint32_t>(*static_cast<const int64_t*>(p_args[1]));
+    const int64_t fnum_i64 = *static_cast<const int64_t*>(p_args[1]);
+    if (!is_valid_field_number(fnum_i64)) {
+        write_pba_ptr(r_ret, sp.data(), sp.size());
+        return;
+    }
+    const uint32_t fnum = static_cast<uint32_t>(fnum_i64);
     const uint64_t val = static_cast<uint64_t>(*static_cast<const int64_t*>(p_args[2]));
     uint8_t patch_buf[20];
     uint8_t* ptr = omnibuf::write_varint_raw(
@@ -1416,12 +1645,19 @@ void call_opaque_splice_uint(void*,
                              GDExtensionInt p_argc,
                              GDExtensionVariantPtr r_ret,
                              GDExtensionCallError* r_err) {
-    if (p_argc != 3) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 3, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err) ||
+        !validate_call_arg(p_args, 1, GDEXTENSION_VARIANT_TYPE_INT, r_err) ||
+        !validate_call_arg(p_args, 2, GDEXTENSION_VARIANT_TYPE_INT, r_err)) {
         return;
     }
     const auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
-    const uint32_t fnum = static_cast<uint32_t>(var_as_int(p_args[1]));
+    const int64_t fnum_i64 = var_as_int(p_args[1]);
+    if (!is_valid_field_number(fnum_i64)) {
+        if (r_ret != nullptr) set_var_pba(r_ret, sp.data(), sp.size());
+        return;
+    }
+    const uint32_t fnum = static_cast<uint32_t>(fnum_i64);
     const uint64_t val = static_cast<uint64_t>(var_as_int(p_args[2]));
     uint8_t patch_buf[20];
     uint8_t* ptr = omnibuf::write_varint_raw(
@@ -1430,7 +1666,9 @@ void call_opaque_splice_uint(void*,
     splice_single_field_raw(
         sp, fnum, std::span<const uint8_t>(patch_buf, static_cast<size_t>(ptr - patch_buf)),
         g_scratch);
-    set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    if (r_ret != nullptr) {
+        set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    }
 }
 
 void ptrcall_opaque_splice_field(void*,
@@ -1438,9 +1676,13 @@ void ptrcall_opaque_splice_field(void*,
                                  const GDExtensionConstTypePtr* p_args,
                                  GDExtensionTypePtr r_ret) {
     const auto sp = pba_span(p_args[0]);
-    const uint32_t fnum = static_cast<uint32_t>(*static_cast<const int64_t*>(p_args[1]));
+    const int64_t fnum_i64 = *static_cast<const int64_t*>(p_args[1]);
+    if (!is_valid_field_number(fnum_i64)) {
+        write_pba_ptr(r_ret, sp.data(), sp.size());
+        return;
+    }
     const auto repl = pba_span(p_args[2]);
-    splice_single_field_raw(sp, fnum, repl, g_scratch);
+    splice_single_field_raw(sp, static_cast<uint32_t>(fnum_i64), repl, g_scratch);
     write_pba_ptr(r_ret, g_scratch.data(), g_scratch.size());
 }
 
@@ -1450,15 +1692,23 @@ void call_opaque_splice_field(void*,
                               GDExtensionInt p_argc,
                               GDExtensionVariantPtr r_ret,
                               GDExtensionCallError* r_err) {
-    if (p_argc != 3) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 3, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err) ||
+        !validate_call_arg(p_args, 1, GDEXTENSION_VARIANT_TYPE_INT, r_err) ||
+        !validate_call_arg(p_args, 2, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err)) {
         return;
     }
     const auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
-    const uint32_t fnum = static_cast<uint32_t>(var_as_int(p_args[1]));
+    const int64_t fnum_i64 = var_as_int(p_args[1]);
+    if (!is_valid_field_number(fnum_i64)) {
+        if (r_ret != nullptr) set_var_pba(r_ret, sp.data(), sp.size());
+        return;
+    }
     const auto repl = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[2])));
-    splice_single_field_raw(sp, fnum, repl, g_scratch);
-    set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    splice_single_field_raw(sp, static_cast<uint32_t>(fnum_i64), repl, g_scratch);
+    if (r_ret != nullptr) {
+        set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    }
 }
 
 void ptrcall_opaque_grow_nested_string(void*,
@@ -1466,8 +1716,8 @@ void ptrcall_opaque_grow_nested_string(void*,
                                        const GDExtensionConstTypePtr* p_args,
                                        GDExtensionTypePtr r_ret) {
     const auto sp = pba_span(p_args[0]);
-    const uint32_t sub_fnum = static_cast<uint32_t>(*static_cast<const int64_t*>(p_args[1]));
-    const uint32_t inner_fnum = static_cast<uint32_t>(*static_cast<const int64_t*>(p_args[2]));
+    const int64_t sub_fnum = *static_cast<const int64_t*>(p_args[1]);
+    const int64_t inner_fnum = *static_cast<const int64_t*>(p_args[2]);
     const auto sv = gdstr_to_utf8_scratch(p_args[3]);
     splice_grow_nested_string_impl(sp, sub_fnum, inner_fnum, sv, g_scratch);
     write_pba_ptr(r_ret, g_scratch.data(), g_scratch.size());
@@ -1479,16 +1729,21 @@ void call_opaque_grow_nested_string(void*,
                                     GDExtensionInt p_argc,
                                     GDExtensionVariantPtr r_ret,
                                     GDExtensionCallError* r_err) {
-    if (p_argc != 4) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 4, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err) ||
+        !validate_call_arg(p_args, 1, GDEXTENSION_VARIANT_TYPE_INT, r_err) ||
+        !validate_call_arg(p_args, 2, GDEXTENSION_VARIANT_TYPE_INT, r_err) ||
+        !validate_call_arg(p_args, 3, GDEXTENSION_VARIANT_TYPE_STRING, r_err)) {
         return;
     }
     const auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
-    const uint32_t sub_fnum = static_cast<uint32_t>(var_as_int(p_args[1]));
-    const uint32_t inner_fnum = static_cast<uint32_t>(var_as_int(p_args[2]));
+    const int64_t sub_fnum = var_as_int(p_args[1]);
+    const int64_t inner_fnum = var_as_int(p_args[2]);
     const auto sv = gdstr_to_utf8_scratch(var_as_str_ptr(p_args[3]));
     splice_grow_nested_string_impl(sp, sub_fnum, inner_fnum, sv, g_scratch);
-    set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    if (r_ret != nullptr) {
+        set_var_pba(r_ret, g_scratch.data(), g_scratch.size());
+    }
 }
 
 void ptrcall_decode_blind_json(void*,
@@ -1509,24 +1764,26 @@ void call_decode_blind_json(void*,
                             GDExtensionInt p_argc,
                             GDExtensionVariantPtr r_ret,
                             GDExtensionCallError* r_err) {
-    if (p_argc != 1) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 1, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err)) {
         return;
     }
     const auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
     auto res = omnibuf::decode_blind_json(sp);
-    if (!res) {
-        set_var_utf8(r_ret, "", 0);
-        return;
+    if (r_ret != nullptr) {
+        if (!res) {
+            set_var_utf8(r_ret, "", 0);
+        } else {
+            set_var_utf8(r_ret, res.value().data(), res.value().size());
+        }
     }
-    set_var_utf8(r_ret, res.value().data(), res.value().size());
 }
 
 void ptrcall_validate(void*,
                       GDExtensionClassInstancePtr,
                       const GDExtensionConstTypePtr* p_args,
                       GDExtensionTypePtr r_ret) {
-    auto res = omnibuf::decode_blind(pba_span(p_args[0]));
+    auto res = omnibuf::validate_message_bytes(pba_span(p_args[0]), 0);
     *static_cast<uint8_t*>(r_ret) = res ? 1 : 0;
 }
 
@@ -1536,13 +1793,15 @@ void call_validate(void*,
                    GDExtensionInt p_argc,
                    GDExtensionVariantPtr r_ret,
                    GDExtensionCallError* r_err) {
-    if (p_argc != 1) {
-        r_err->error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
+    if (!validate_call_argc(p_argc, 1, r_err) ||
+        !validate_call_arg(p_args, 0, GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, r_err)) {
         return;
     }
     const auto sp = pba_span(g_api.var_pba_ptr(const_cast<GDExtensionVariantPtr>(p_args[0])));
-    auto res = omnibuf::decode_blind(sp);
-    set_var_bool(r_ret, static_cast<bool>(res));
+    auto res = omnibuf::validate_message_bytes(sp, 0);
+    if (r_ret != nullptr) {
+        set_var_bool(r_ret, static_cast<bool>(res));
+    }
 }
 
 // ============================================================================
@@ -1771,6 +2030,9 @@ OMNIBUF_GDEXT_EXPORT GDExtensionBool omnibuf_gdextension_init(
     GDExtensionInterfaceGetProcAddress p_get_proc_address,
     GDExtensionClassLibraryPtr p_library,
     GDExtensionInitialization* r_initialization) {
+    if (p_get_proc_address == nullptr || r_initialization == nullptr) {
+        return 0;
+    }
     g_api.library = p_library;
 
     g_api.register_class4 = load_proc<GDExtensionInterfaceClassdbRegisterExtensionClass4>(
@@ -1814,6 +2076,12 @@ OMNIBUF_GDEXT_EXPORT GDExtensionBool omnibuf_gdextension_init(
     auto get_builtin = load_proc<GDExtensionInterfaceVariantGetPtrBuiltinMethod>(
         p_get_proc_address, "variant_get_ptr_builtin_method");
 
+    if (get_internal == nullptr || get_ctor == nullptr || get_dtor == nullptr ||
+        get_builtin == nullptr || g_api.get_var_from_type == nullptr ||
+        g_api.get_var_to_type == nullptr) {
+        return 0;
+    }
+
     g_api.var_from_bool = g_api.get_var_from_type(GDEXTENSION_VARIANT_TYPE_BOOL);
     g_api.var_from_int = g_api.get_var_from_type(GDEXTENSION_VARIANT_TYPE_INT);
     g_api.var_from_float = g_api.get_var_from_type(GDEXTENSION_VARIANT_TYPE_FLOAT);
@@ -1830,15 +2098,13 @@ OMNIBUF_GDEXT_EXPORT GDExtensionBool omnibuf_gdextension_init(
     g_api.var_to_arr = g_api.get_var_to_type(GDEXTENSION_VARIANT_TYPE_ARRAY);
     g_api.var_to_dict = g_api.get_var_to_type(GDEXTENSION_VARIANT_TYPE_DICTIONARY);
 
-    if (get_internal != nullptr) {
-        g_api.var_int_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_INT);
-        g_api.var_float_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_FLOAT);
-        g_api.var_bool_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_BOOL);
-        g_api.var_str_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_STRING);
-        g_api.var_pba_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY);
-        g_api.var_arr_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_ARRAY);
-        g_api.var_dict_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_DICTIONARY);
-    }
+    g_api.var_int_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_INT);
+    g_api.var_float_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_FLOAT);
+    g_api.var_bool_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_BOOL);
+    g_api.var_str_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_STRING);
+    g_api.var_pba_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY);
+    g_api.var_arr_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_ARRAY);
+    g_api.var_dict_ptr = get_internal(GDEXTENSION_VARIANT_TYPE_DICTIONARY);
 
     g_api.str_ctor = get_ctor(GDEXTENSION_VARIANT_TYPE_STRING, 0);
     g_api.pba_ctor = get_ctor(GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, 0);

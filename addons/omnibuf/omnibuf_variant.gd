@@ -25,7 +25,16 @@ static func encode_vector2(v: Vector2) -> PackedByteArray:
 
 
 ## Decodes a Vector2 from an OmniBuf submessage.
-static func decode_vector2(data: PackedByteArray) -> OmniBufWire.Result:
+static func decode_vector2(
+	data: PackedByteArray, depth: int = 0, budget: OmniBufWire.DecodeBudget = null
+) -> OmniBufWire.Result:
+	if depth > OmniBufWire.MAX_NESTING_DEPTH:
+		return OmniBufWire.Result.failure("max nesting depth exceeded", OmniBufWire.ERR_DEPTH)
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure("packet exceeds max message size", OmniBufWire.ERR_ALLOC)
+	var active_budget: OmniBufWire.DecodeBudget = (
+		budget if budget != null else OmniBufWire.DecodeBudget.new()
+	)
 	var dec := OmniBufDecoder.new(data)
 	var x: float = 0.0
 	var y: float = 0.0
@@ -40,9 +49,11 @@ static func decode_vector2(data: PackedByteArray) -> OmniBufWire.Result:
 		elif fnum == 2 and wt == OmniBufWire.WIRE_FLOAT32:
 			y = dec.read_float32()
 		elif fnum == 0:
-			dec.validate_field0_submsg(0)
+			dec.validate_field0_submsg(depth, OmniBufWire.MAX_NESTING_DEPTH, true, active_budget)
 		else:
-			dec.skip_and_validate_value(wt, 0)
+			dec.skip_and_validate_value(
+				wt, depth, OmniBufWire.MAX_NESTING_DEPTH, false, true, active_budget
+			)
 	if dec.has_error():
 		return OmniBufWire.Result.failure(dec.error, dec.error_kind)
 	return OmniBufWire.Result.success(Vector2(x, y))
@@ -58,7 +69,16 @@ static func encode_vector3(v: Vector3) -> PackedByteArray:
 
 
 ## Decodes a Vector3 from an OmniBuf submessage.
-static func decode_vector3(data: PackedByteArray) -> OmniBufWire.Result:
+static func decode_vector3(
+	data: PackedByteArray, depth: int = 0, budget: OmniBufWire.DecodeBudget = null
+) -> OmniBufWire.Result:
+	if depth > OmniBufWire.MAX_NESTING_DEPTH:
+		return OmniBufWire.Result.failure("max nesting depth exceeded", OmniBufWire.ERR_DEPTH)
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure("packet exceeds max message size", OmniBufWire.ERR_ALLOC)
+	var active_budget: OmniBufWire.DecodeBudget = (
+		budget if budget != null else OmniBufWire.DecodeBudget.new()
+	)
 	var dec := OmniBufDecoder.new(data)
 	var x: float = 0.0
 	var y: float = 0.0
@@ -76,9 +96,11 @@ static func decode_vector3(data: PackedByteArray) -> OmniBufWire.Result:
 		elif fnum == 3 and wt == OmniBufWire.WIRE_FLOAT32:
 			z = dec.read_float32()
 		elif fnum == 0:
-			dec.validate_field0_submsg(0)
+			dec.validate_field0_submsg(depth, OmniBufWire.MAX_NESTING_DEPTH, true, active_budget)
 		else:
-			dec.skip_and_validate_value(wt, 0)
+			dec.skip_and_validate_value(
+				wt, depth, OmniBufWire.MAX_NESTING_DEPTH, false, true, active_budget
+			)
 	if dec.has_error():
 		return OmniBufWire.Result.failure(dec.error, dec.error_kind)
 	return OmniBufWire.Result.success(Vector3(x, y, z))
@@ -95,7 +117,16 @@ static func encode_vector4(v: Vector4) -> PackedByteArray:
 
 
 ## Decodes a Vector4 from an OmniBuf submessage.
-static func decode_vector4(data: PackedByteArray) -> OmniBufWire.Result:
+static func decode_vector4(
+	data: PackedByteArray, depth: int = 0, budget: OmniBufWire.DecodeBudget = null
+) -> OmniBufWire.Result:
+	if depth > OmniBufWire.MAX_NESTING_DEPTH:
+		return OmniBufWire.Result.failure("max nesting depth exceeded", OmniBufWire.ERR_DEPTH)
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure("packet exceeds max message size", OmniBufWire.ERR_ALLOC)
+	var active_budget: OmniBufWire.DecodeBudget = (
+		budget if budget != null else OmniBufWire.DecodeBudget.new()
+	)
 	var dec := OmniBufDecoder.new(data)
 	var x: float = 0.0
 	var y: float = 0.0
@@ -116,9 +147,11 @@ static func decode_vector4(data: PackedByteArray) -> OmniBufWire.Result:
 		elif fnum == 4 and wt == OmniBufWire.WIRE_FLOAT32:
 			w = dec.read_float32()
 		elif fnum == 0:
-			dec.validate_field0_submsg(0)
+			dec.validate_field0_submsg(depth, OmniBufWire.MAX_NESTING_DEPTH, true, active_budget)
 		else:
-			dec.skip_and_validate_value(wt, 0)
+			dec.skip_and_validate_value(
+				wt, depth, OmniBufWire.MAX_NESTING_DEPTH, false, true, active_budget
+			)
 	if dec.has_error():
 		return OmniBufWire.Result.failure(dec.error, dec.error_kind)
 	return OmniBufWire.Result.success(Vector4(x, y, z, w))
@@ -135,8 +168,10 @@ static func encode_quaternion(q: Quaternion) -> PackedByteArray:
 
 
 ## Decodes a Quaternion from an OmniBuf submessage.
-static func decode_quaternion(data: PackedByteArray) -> OmniBufWire.Result:
-	var res: OmniBufWire.Result = decode_vector4(data)
+static func decode_quaternion(
+	data: PackedByteArray, depth: int = 0, budget: OmniBufWire.DecodeBudget = null
+) -> OmniBufWire.Result:
+	var res: OmniBufWire.Result = decode_vector4(data, depth, budget)
 	if not res.ok:
 		return res
 	var v: Vector4 = res.value as Vector4
@@ -154,8 +189,10 @@ static func encode_color(c: Color) -> PackedByteArray:
 
 
 ## Decodes a Color from an OmniBuf submessage.
-static func decode_color(data: PackedByteArray) -> OmniBufWire.Result:
-	var res: OmniBufWire.Result = decode_vector4(data)
+static func decode_color(
+	data: PackedByteArray, depth: int = 0, budget: OmniBufWire.DecodeBudget = null
+) -> OmniBufWire.Result:
+	var res: OmniBufWire.Result = decode_vector4(data, depth, budget)
 	if not res.ok:
 		return res
 	var v: Vector4 = res.value as Vector4
@@ -173,7 +210,16 @@ static func encode_transform3d(t: Transform3D) -> PackedByteArray:
 
 
 ## Decodes a Transform3D from an OmniBuf submessage.
-static func decode_transform3d(data: PackedByteArray) -> OmniBufWire.Result:
+static func decode_transform3d(
+	data: PackedByteArray, depth: int = 0, budget: OmniBufWire.DecodeBudget = null
+) -> OmniBufWire.Result:
+	if depth > OmniBufWire.MAX_NESTING_DEPTH:
+		return OmniBufWire.Result.failure("max nesting depth exceeded", OmniBufWire.ERR_DEPTH)
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure("packet exceeds max message size", OmniBufWire.ERR_ALLOC)
+	var active_budget: OmniBufWire.DecodeBudget = (
+		budget if budget != null else OmniBufWire.DecodeBudget.new()
+	)
 	var dec := OmniBufDecoder.new(data)
 	var bx := Vector3.RIGHT
 	var by := Vector3.UP
@@ -189,7 +235,7 @@ static func decode_transform3d(data: PackedByteArray) -> OmniBufWire.Result:
 			var sub_bytes: PackedByteArray = dec.read_bytes()
 			if dec.has_error():
 				break
-			var vr: OmniBufWire.Result = decode_vector3(sub_bytes)
+			var vr: OmniBufWire.Result = decode_vector3(sub_bytes, depth + 1, active_budget)
 			if not vr.ok:
 				return vr
 			var vec: Vector3 = vr.value as Vector3
@@ -203,9 +249,11 @@ static func decode_transform3d(data: PackedByteArray) -> OmniBufWire.Result:
 				4:
 					origin = vec
 		elif fnum == 0:
-			dec.validate_field0_submsg(0)
+			dec.validate_field0_submsg(depth, OmniBufWire.MAX_NESTING_DEPTH, true, active_budget)
 		else:
-			dec.skip_and_validate_value(wt, 0)
+			dec.skip_and_validate_value(
+				wt, depth, OmniBufWire.MAX_NESTING_DEPTH, false, true, active_budget
+			)
 	if dec.has_error():
 		return OmniBufWire.Result.failure(dec.error, dec.error_kind)
 	return OmniBufWire.Result.success(Transform3D(Basis(bx, by, bz), origin))
@@ -215,7 +263,8 @@ static func decode_transform3d(data: PackedByteArray) -> OmniBufWire.Result:
 ## as a self-contained OmniBuf packet (wrapped in Field #1).
 static func encode_variant(value: Variant) -> OmniBufWire.Result:
 	var enc := OmniBufEncoder.new(128)
-	var ok: bool = _encode_variant_field(enc, 1, value, 0)
+	var visiting: Array = []
+	var ok: bool = _encode_variant_field(enc, 1, value, 0, visiting)
 	if not ok:
 		return OmniBufWire.Result.failure(enc.error, OmniBufWire.ERR_SERIALIZE)
 	return OmniBufWire.Result.success(enc.to_bytes())
@@ -223,6 +272,12 @@ static func encode_variant(value: Variant) -> OmniBufWire.Result:
 
 ## Decodes a Godot Variant previously encoded with encode_variant.
 static func decode_variant(data: PackedByteArray) -> OmniBufWire.Result:
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure(
+			"packet exceeds max message size %d" % OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES,
+			OmniBufWire.ERR_ALLOC
+		)
+	var budget := OmniBufWire.DecodeBudget.new()
 	var dec := OmniBufDecoder.new(data)
 	var result: Variant = null
 	while dec.has_more():
@@ -232,11 +287,11 @@ static func decode_variant(data: PackedByteArray) -> OmniBufWire.Result:
 		var fnum: int = tag >> 4
 		var wt: int = tag & 0x0F
 		if fnum == 1:
-			result = _decode_variant_value(dec, wt, 0)
+			result = _decode_variant_value(dec, wt, 0, budget)
 		elif fnum == 0:
-			dec.validate_field0_submsg(0)
+			dec.validate_field0_submsg(0, OmniBufWire.MAX_NESTING_DEPTH, true, budget)
 		else:
-			dec.skip_and_validate_value(wt, 0)
+			dec.skip_and_validate_value(wt, 0, OmniBufWire.MAX_NESTING_DEPTH, false, true, budget)
 	if dec.has_error():
 		return OmniBufWire.Result.failure(dec.error, dec.error_kind)
 	return OmniBufWire.Result.success(result)
@@ -245,7 +300,8 @@ static func decode_variant(data: PackedByteArray) -> OmniBufWire.Result:
 ## Encodes a string-keyed Godot Dictionary as a self-describing OmniBuf packet.
 static func encode_dictionary(dict: Dictionary) -> OmniBufWire.Result:
 	var enc := OmniBufEncoder.new(128)
-	var ok: bool = _encode_dict_body(enc, dict, 0)
+	var visiting: Array = []
+	var ok: bool = _encode_dict_body(enc, dict, 0, visiting)
 	if not ok:
 		return OmniBufWire.Result.failure(enc.error, OmniBufWire.ERR_SERIALIZE)
 	return OmniBufWire.Result.success(enc.to_bytes())
@@ -253,15 +309,28 @@ static func encode_dictionary(dict: Dictionary) -> OmniBufWire.Result:
 
 ## Decodes a self-describing OmniBuf packet into a Godot Dictionary.
 static func decode_dictionary(data: PackedByteArray) -> OmniBufWire.Result:
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure(
+			"packet exceeds max message size %d" % OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES,
+			OmniBufWire.ERR_ALLOC
+		)
+	var budget := OmniBufWire.DecodeBudget.new()
 	var dec := OmniBufDecoder.new(data)
-	var out: Dictionary = _decode_dict_body(dec, 0)
+	var out: Dictionary = _decode_dict_body(dec, 0, budget)
 	if dec.has_error():
 		return OmniBufWire.Result.failure(dec.error, dec.error_kind)
 	return OmniBufWire.Result.success(out)
 
 
+static func _is_visiting(visiting: Array, container: Variant) -> bool:
+	for active in visiting:
+		if is_same(active, container):
+			return true
+	return false
+
+
 static func _encode_variant_field(
-	enc: OmniBufEncoder, field_number: int, value: Variant, depth: int
+	enc: OmniBufEncoder, field_number: int, value: Variant, depth: int, visiting: Array
 ) -> bool:
 	if depth > OmniBufWire.MAX_NESTING_DEPTH:
 		enc.error = "max nesting depth exceeded encoding Variant"
@@ -300,17 +369,23 @@ static func _encode_variant_field(
 			enc.write_extended(EXT_TRANSFORM3D, encode_transform3d(value as Transform3D))
 		TYPE_ARRAY:
 			var arr: Array = value as Array
+			if _is_visiting(visiting, arr):
+				enc.error = "cyclic Array detected encoding Variant"
+				return false
+			visiting.append(arr)
 			var sub_enc := OmniBufEncoder.new(64)
 			for i in range(arr.size()):
-				if not _encode_variant_field(sub_enc, i + 1, arr[i], depth + 1):
+				if not _encode_variant_field(sub_enc, i + 1, arr[i], depth + 1, visiting):
+					visiting.pop_back()
 					enc.error = sub_enc.error
 					return false
+			visiting.pop_back()
 			enc.write_tag(field_number, OmniBufWire.WIRE_EXTENDED)
 			enc.write_extended(EXT_TYPED_ARRAY, sub_enc.to_bytes())
 		TYPE_DICTIONARY:
 			enc.write_tag(field_number, OmniBufWire.WIRE_SUB_MSG)
 			var slot: int = enc.reserve_len2()
-			if not _encode_dict_body(enc, value as Dictionary, depth + 1):
+			if not _encode_dict_body(enc, value as Dictionary, depth + 1, visiting):
 				return false
 			enc.patch_len2(slot)
 		_:
@@ -319,10 +394,16 @@ static func _encode_variant_field(
 	return true
 
 
-static func _encode_dict_body(enc: OmniBufEncoder, dict: Dictionary, depth: int) -> bool:
+static func _encode_dict_body(
+	enc: OmniBufEncoder, dict: Dictionary, depth: int, visiting: Array
+) -> bool:
 	if depth > OmniBufWire.MAX_NESTING_DEPTH:
 		enc.error = "max nesting depth exceeded encoding Dictionary"
 		return false
+	if _is_visiting(visiting, dict):
+		enc.error = "cyclic Dictionary detected encoding Dictionary"
+		return false
+	visiting.append(dict)
 	var keys: Array = dict.keys()
 	keys.sort_custom(
 		func(a: Variant, b: Variant) -> bool: return OmniBufWire.compare_utf8(str(a), str(b)) < 0
@@ -332,14 +413,22 @@ static func _encode_dict_body(enc: OmniBufEncoder, dict: Dictionary, depth: int)
 		meta.fields[i + 1] = str(keys[i])
 	if not meta.fields.is_empty():
 		if not enc.write_field0(meta):
+			visiting.pop_back()
 			return false
 	for i in range(keys.size()):
-		if not _encode_variant_field(enc, i + 1, dict[keys[i]], depth):
+		if not _encode_variant_field(enc, i + 1, dict[keys[i]], depth, visiting):
+			visiting.pop_back()
 			return false
+	visiting.pop_back()
 	return true
 
 
-static func _decode_dict_body(dec: OmniBufDecoder, depth: int) -> Dictionary:
+static func _decode_dict_body(
+	dec: OmniBufDecoder, depth: int, budget: OmniBufWire.DecodeBudget
+) -> Dictionary:
+	if depth > OmniBufWire.MAX_NESTING_DEPTH:
+		dec.fail("max nesting depth exceeded", OmniBufWire.ERR_DEPTH)
+		return {}
 	var meta: OmniBufWire.SchemaMeta = null
 	var raw_fields: Dictionary = {}
 	while dec.has_more():
@@ -349,15 +438,21 @@ static func _decode_dict_body(dec: OmniBufDecoder, depth: int) -> Dictionary:
 		var fnum: int = tag >> 4
 		var wt: int = tag & 0x0F
 		if fnum == 0:
-			var block: OmniBufWire.SchemaMeta = dec.decode_field0_submsg(depth)
+			var block: OmniBufWire.SchemaMeta = dec.decode_field0_submsg(
+				depth, OmniBufWire.MAX_NESTING_DEPTH, budget
+			)
 			if dec.has_error():
 				break
 			if meta == null:
 				meta = block
-			else:
-				meta.merge_from(block, false)
+			elif not meta.merge_from(block, false):
+				dec.fail("SchemaMeta merge depth limit exceeded", OmniBufWire.ERR_DEPTH)
+				break
 		else:
-			raw_fields[fnum] = _decode_variant_value(dec, wt, depth)
+			if not budget.consume(1):
+				dec.fail(budget.error, budget.error_kind)
+				break
+			raw_fields[fnum] = _decode_variant_value(dec, wt, depth, budget)
 			if dec.has_error():
 				break
 	var out: Dictionary = {}
@@ -373,7 +468,9 @@ static func _decode_dict_body(dec: OmniBufDecoder, depth: int) -> Dictionary:
 	return out
 
 
-static func _decode_variant_value(dec: OmniBufDecoder, wt: int, depth: int) -> Variant:
+static func _decode_variant_value(
+	dec: OmniBufDecoder, wt: int, depth: int, budget: OmniBufWire.DecodeBudget
+) -> Variant:
 	match wt:
 		OmniBufWire.WIRE_UINT:
 			return dec.read_varint()
@@ -408,18 +505,20 @@ static func _decode_variant_value(dec: OmniBufDecoder, wt: int, depth: int) -> V
 				return null
 			var sub_end: int = dec.pos + length
 			var sub: OmniBufDecoder = dec.sub_decoder(dec.pos, sub_end)
-			var dict: Dictionary = _decode_dict_body(sub, depth + 1)
+			var dict: Dictionary = _decode_dict_body(sub, depth + 1, budget)
 			dec.propagate_from(sub)
 			dec.pos = sub_end
 			return dict
 		OmniBufWire.WIRE_EXTENDED:
-			return _decode_variant_extended(dec, depth)
+			return _decode_variant_extended(dec, depth, budget)
 		_:
 			dec.fail("unsupported wire type %d for Variant" % wt, OmniBufWire.ERR_PARSE)
 			return null
 
 
-static func _decode_variant_extended(dec: OmniBufDecoder, depth: int) -> Variant:
+static func _decode_variant_extended(
+	dec: OmniBufDecoder, depth: int, budget: OmniBufWire.DecodeBudget
+) -> Variant:
 	var length: int = dec.read_checked_length()
 	if dec.has_error():
 		return null
@@ -436,17 +535,17 @@ static func _decode_variant_extended(dec: OmniBufDecoder, depth: int) -> Variant
 		EXT_NULL:
 			return null
 		EXT_VECTOR2:
-			return _unwrap_or_fail(dec, decode_vector2(payload))
+			return _unwrap_or_fail(dec, decode_vector2(payload, depth + 1, budget))
 		EXT_VECTOR3:
-			return _unwrap_or_fail(dec, decode_vector3(payload))
+			return _unwrap_or_fail(dec, decode_vector3(payload, depth + 1, budget))
 		EXT_VECTOR4:
-			return _unwrap_or_fail(dec, decode_vector4(payload))
+			return _unwrap_or_fail(dec, decode_vector4(payload, depth + 1, budget))
 		EXT_QUATERNION:
-			return _unwrap_or_fail(dec, decode_quaternion(payload))
+			return _unwrap_or_fail(dec, decode_quaternion(payload, depth + 1, budget))
 		EXT_COLOR:
-			return _unwrap_or_fail(dec, decode_color(payload))
+			return _unwrap_or_fail(dec, decode_color(payload, depth + 1, budget))
 		EXT_TRANSFORM3D:
-			return _unwrap_or_fail(dec, decode_transform3d(payload))
+			return _unwrap_or_fail(dec, decode_transform3d(payload, depth + 1, budget))
 		EXT_TYPED_ARRAY:
 			if depth + 1 > OmniBufWire.MAX_NESTING_DEPTH:
 				dec.fail("max nesting depth exceeded", OmniBufWire.ERR_DEPTH)
@@ -457,7 +556,19 @@ static func _decode_variant_extended(dec: OmniBufDecoder, depth: int) -> Variant
 				var tag: int = arr_dec.read_tag()
 				if arr_dec.has_error():
 					break
-				arr.append(_decode_variant_value(arr_dec, tag & 0x0F, depth + 1))
+				var fnum: int = tag >> 4
+				var wt: int = tag & 0x0F
+				if fnum == 0:
+					arr_dec.validate_field0_submsg(
+						depth + 1, OmniBufWire.MAX_NESTING_DEPTH, true, budget
+					)
+					continue
+				if not budget.consume(1):
+					arr_dec.fail(budget.error, budget.error_kind)
+					break
+				arr.append(_decode_variant_value(arr_dec, wt, depth + 1, budget))
+				if arr_dec.has_error():
+					break
 			dec.propagate_from(arr_dec)
 			return arr
 		_:

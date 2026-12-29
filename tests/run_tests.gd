@@ -21,6 +21,7 @@ func _init() -> void:
 	_run_test("variant_and_math_roundtrips", _test_variant_and_math_roundtrips)
 	_run_test("obuf_resource_save_and_load", _test_obuf_resource_save_and_load)
 	_run_test("gdextension_native_simd_codec", _test_gdextension_native_simd_codec)
+	_run_test("security_and_edge_regressions", _test_security_and_edge_regressions)
 
 	print(
 		(
@@ -518,3 +519,197 @@ func _test_gdextension_native_simd_codec() -> void:
 	# Generic opaque_splice_field deletion
 	var deleted: PackedByteArray = OmniBufNative.opaque_splice_field(wire, 11, PackedByteArray())
 	_assert_eq(OmniBufNative.opaque_get_uint(deleted, 11), 0, "native opaque_splice_field delete")
+
+
+func _test_security_and_edge_regressions() -> void:
+	# 1. 10-byte negative-length OmniBufOpaque packet (length = -10 in 9-byte varint):
+	#    must return immediately with no hang or negative-index crash.
+	var neg_len_pkt := PackedByteArray([0x35, 0x00, 0xF6, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
+	var neg_op := OmniBufOpaque.new(neg_len_pkt)
+	_assert_eq(neg_op.get_uint(1, 77), 77, "negative-length opaque get_uint returns default")
+	_assert_eq(neg_op.get_string(1, "def"), "def", "negative-length opaque get_string default")
+	neg_op.set_uint(2, 123)
+	var neg_splice: OmniBufWire.Result = neg_op.marshal(false)
+	_assert_true(not neg_splice.ok, "negative-length opaque splice must fail cleanly")
+
+	# Also test invalid field 0 non-submsg tag and empty WireExtended in _scan_last_field_bounds
+	var bad_f0_pkt := PackedByteArray([0x01, 0x03])
+	var bad_f0_op := OmniBufOpaque.new(bad_f0_pkt)
+	_assert_eq(bad_f0_op.get_uint(0, 99), 99, "field 0 non-submsg rejected in opaque scan")
+	var empty_ext_pkt := PackedByteArray([0x3F, 0x01])
+	var empty_ext_op := OmniBufOpaque.new(empty_ext_pkt)
+	_assert_eq(empty_ext_op.get_uint(1, 55), 55, "0-byte WireExtended rejected in opaque scan")
+
+	# 2. Cyclic Dictionary and Array rejection in OmniBufVariant and OmniBufNative.
+	var cyc_dict: Dictionary = {}
+	cyc_dict["self"] = cyc_dict
+	var cyc_d_res: OmniBufWire.Result = OmniBufVariant.encode_dictionary(cyc_dict)
+	_assert_true(not cyc_d_res.ok, "cyclic Dictionary must fail in encode_dictionary")
+	var cyc_v_res: OmniBufWire.Result = OmniBufVariant.encode_variant(cyc_dict)
+	_assert_true(not cyc_v_res.ok, "cyclic Dictionary must fail in encode_variant")
+
+	var cyc_arr: Array = []
+	cyc_arr.append(cyc_arr)
+	var cyc_a_res: OmniBufWire.Result = OmniBufVariant.encode_variant(cyc_arr)
+	_assert_true(not cyc_a_res.ok, "cyclic Array must fail in encode_variant")
+
+	var mut_d: Dictionary = {}
+	var mut_a: Array = [mut_d]
+	mut_d["arr"] = mut_a
+	var mut_res: OmniBufWire.Result = OmniBufVariant.encode_dictionary(mut_d)
+	_assert_true(not mut_res.ok, "mutual Dictionary/Array cycle must fail")
+
+	# Non-cyclic shared DAG reference must still succeed.
+	var shared: Dictionary = {"k": 1}
+	var dag: Dictionary = {"a": shared, "b": shared}
+	var dag_res: OmniBufWire.Result = OmniBufVariant.encode_dictionary(dag)
+	_assert_true(dag_res.ok, "non-cyclic shared Dictionary DAG should succeed")
+
+	# 3. Invalid UTF-8 rejected in OmniBufOpaque.get_string and get_nested_string.
+	var bad_utf8_raw := PackedByteArray([0x35, 0x05, 0xC3, 0x28])  # fnum=1 WireString len=2 bad utf8
+	var bad_str_op := OmniBufOpaque.new(bad_utf8_raw)
+	_assert_eq(
+		bad_str_op.get_string(1, "fallback"),
+		"fallback",
+		"OmniBufOpaque.get_string must reject invalid UTF-8"
+	)
+	var nested_bad := OmniBufEncoder.new(16)
+	nested_bad.write_submsg_bytes_field(9, bad_utf8_raw)
+	var nested_op := OmniBufOpaque.new(nested_bad.to_bytes())
+	_assert_eq(
+		nested_op.get_nested_string(9, 1, "nested_fallback"),
+		"nested_fallback",
+		"OmniBufOpaque.get_nested_string must reject invalid UTF-8"
+	)
+
+	# 4. OmniBufDecoder.read_field0_schema_meta validates max_depth bounds.
+	var f0_bad_low: OmniBufWire.Result = OmniBufDecoder.read_field0_schema_meta(
+		PackedByteArray(), 0
+	)
+	_assert_true(not f0_bad_low.ok, "read_field0_schema_meta rejects max_depth=0")
+	var f0_bad_hi: OmniBufWire.Result = OmniBufDecoder.read_field0_schema_meta(
+		PackedByteArray(), 33
+	)
+	_assert_true(not f0_bad_hi.ok, "read_field0_schema_meta rejects max_depth=33")
+
+	# 5. OmniBufVariant enforces depth through math decoders inside deeply nested dicts.
+	var deep_vec: Dictionary = {"v": Vector3(1.0, 2.0, 3.0)}
+	for _i in range(32):
+		deep_vec = {"n": deep_vec}
+	var deep_enc := OmniBufEncoder.new(128)
+	# Build depth-32 dict manually containing a Vector3 at depth 32 -> Vector3 body is depth 33.
+	var v3_pkt: PackedByteArray = OmniBufVariant.encode_vector3(Vector3(1.0, 2.0, 3.0))
+	var leaf := OmniBufEncoder.new(32)
+	leaf.write_tag(1, OmniBufWire.WIRE_EXTENDED)
+	leaf.write_extended(OmniBufVariant.EXT_VECTOR3, v3_pkt)
+	var nested_bytes: PackedByteArray = leaf.to_bytes()
+	for _i in range(32):
+		var wrap := OmniBufEncoder.new(nested_bytes.size() + 8)
+		wrap.write_submsg_bytes_field(1, nested_bytes)
+		nested_bytes = wrap.to_bytes()
+	var deep_dec: OmniBufWire.Result = OmniBufVariant.decode_dictionary(nested_bytes)
+	_assert_true(not deep_dec.ok, "Vector3 at depth 33 must fail max nesting depth")
+	_assert_eq(deep_enc.to_bytes().size(), 0, "unused encoder sanity")
+
+	# 6. GDExtension native security checks.
+	if not ClassDB.class_exists("OmniBufNative"):
+		return
+
+	# OmniBufNative.validate() must accept WireExtended (Vector3) packets!
+	var vec3_res: OmniBufWire.Result = OmniBufVariant.encode_dictionary(
+		{"pos": Vector3(1.0, 2.0, 3.0)}
+	)
+	_assert_true(vec3_res.ok, "encode_dictionary with Vector3 succeeded")
+	_assert_true(
+		OmniBufNative.validate(vec3_res.value as PackedByteArray),
+		"OmniBufNative.validate must accept WireExtended Vector3 packets"
+	)
+
+	# OmniBufNative.encode_dict must reject cyclic dicts, non-string keys, and unsupported values.
+	_assert_eq(
+		OmniBufNative.encode_dict(cyc_dict).size(),
+		0,
+		"OmniBufNative.encode_dict must reject cyclic Dictionary"
+	)
+	_assert_eq(
+		OmniBufNative.encode_dict({123: "v"}).size(),
+		0,
+		"OmniBufNative.encode_dict must reject non-string keys"
+	)
+	_assert_eq(
+		OmniBufNative.encode_dict({"v": Vector3.ZERO}).size(),
+		0,
+		"OmniBufNative.encode_dict must reject unsupported Variant value"
+	)
+
+	# Wrong-type dynamic callv to OmniBufNative must not crash.
+	var native_obj: Object = OmniBufNative
+	var wrong_val: Variant = native_obj.callv("validate", [12345])
+	_assert_eq(wrong_val, null, "wrong-type callv to validate returns null safely")
+	var wrong_dec: Variant = native_obj.callv("decode_peer_update", ["not_bytes"])
+	_assert_eq(wrong_dec, null, "wrong-type callv to decode_peer_update returns null safely")
+	var wrong_enc: Variant = native_obj.callv("encode_peer_update", [42])
+	_assert_eq(wrong_enc, null, "wrong-type callv to encode_peer_update returns null safely")
+	var too_many: Variant = native_obj.callv("validate", [PackedByteArray(), 1])
+	_assert_eq(too_many, null, "too-many-args callv to validate returns null safely")
+
+	# decode_peer_update rejects trailing bytes in WireArray and clears output on error.
+	var bad_peer := OmniBufEncoder.new(32)
+	bad_peer.write_uint_field(1, 64512)
+	bad_peer.write_tag(8, OmniBufWire.WIRE_ARRAY)
+	var bslot: int = bad_peer.reserve_len2()
+	bad_peer.write_byte(OmniBufWire.WIRE_UINT)
+	bad_peer.write_varint(1)
+	bad_peer.write_varint(42)
+	bad_peer.write_byte(0xFF)  # trailing byte inside WireArray
+	bad_peer.patch_len2(bslot)
+	var bad_peer_out: Dictionary = OmniBufNative.decode_peer_update(bad_peer.to_bytes())
+	_assert_true(
+		bad_peer_out.is_empty(), "decode_peer_update must return empty dict on trailing array bytes"
+	)
+
+	# decode_peer_update appends repeated WireArray fields instead of overwriting.
+	var rep_peer := OmniBufEncoder.new(64)
+	for v in [10, 20]:
+		rep_peer.write_tag(8, OmniBufWire.WIRE_ARRAY)
+		var rslot: int = rep_peer.reserve_len2()
+		rep_peer.write_byte(OmniBufWire.WIRE_UINT)
+		rep_peer.write_varint(1)
+		rep_peer.write_varint(v)
+		rep_peer.patch_len2(rslot)
+	var rep_out: Dictionary = OmniBufNative.decode_peer_update(rep_peer.to_bytes())
+	_assert_eq(
+		rep_out["prefixes"], [10, 20], "decode_peer_update must append repeated array fields"
+	)
+
+	# opaque_grow_nested_string merges multi-segment submessages and preserves sibling fields.
+	var loc_seg1 := OmniBufEncoder.new(32)
+	loc_seg1.write_string_field(1, "eu-central")
+	var loc_seg2 := OmniBufEncoder.new(32)
+	loc_seg2.write_string_field(2, "FRA1")
+	var ms_pkt := OmniBufEncoder.new(64)
+	ms_pkt.write_submsg_bytes_field(9, loc_seg1.to_bytes())
+	ms_pkt.write_submsg_bytes_field(9, loc_seg2.to_bytes())
+	var merged_grown: PackedByteArray = OmniBufNative.opaque_grow_nested_string(
+		ms_pkt.to_bytes(), 9, 2, "FRA-MERGED"
+	)
+	_assert_eq(
+		OmniBufNative.opaque_get_nested_string(merged_grown, 9, 1),
+		"eu-central",
+		"opaque_grow_nested_string preserves earlier submsg segment fields"
+	)
+	_assert_eq(
+		OmniBufNative.opaque_get_nested_string(merged_grown, 9, 2),
+		"FRA-MERGED",
+		"opaque_grow_nested_string updates target field in merged submsg"
+	)
+
+	# opaque_splice_uint rejects field number 0 (leaves packet unchanged).
+	var valid_small := OmniBufEncoder.new(16)
+	valid_small.write_uint_field(1, 7)
+	var small_bytes: PackedByteArray = valid_small.to_bytes()
+	_assert_eq(
+		OmniBufNative.opaque_splice_uint(small_bytes, 0, 99),
+		small_bytes,
+		"opaque_splice_uint rejects fnum 0"
+	)

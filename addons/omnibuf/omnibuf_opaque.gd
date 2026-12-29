@@ -175,10 +175,12 @@ func get_string(field_number: int, default_value: String = "") -> String:
 		str_start = pos + 9
 	else:
 		return default_value
-	if str_start + str_len != end_pos:
+	if str_len < 0 or str_len > end_pos - str_start or str_start + str_len != end_pos:
 		return default_value
 	if str_len == 0:
 		return ""
+	if OmniBufWire.validate_utf8(raw_bytes, str_start, end_pos) == OmniBufWire.UTF8_INVALID:
+		return default_value
 	return raw_bytes.slice(str_start, end_pos).get_string_from_utf8()
 
 
@@ -203,11 +205,28 @@ func get_nested_string(submsg_field: int, inner_field: int, default_value: Strin
 	var ipos: int = inner_bounds[0]
 	var iend: int = inner_bounds[1]
 	var ib0: int = raw_bytes[ipos]
-	var str_start: int = (
-		ipos + (1 if (ib0 & 1) != 0 else (2 if (ib0 & 2) != 0 else (4 if (ib0 & 4) != 0 else 9)))
-	)
-	if str_start == iend:
+	var str_start: int
+	var str_len: int
+	if (ib0 & 1) != 0:
+		str_len = ib0 >> 1
+		str_start = ipos + 1
+	elif (ib0 & 2) != 0:
+		str_len = (ib0 | (raw_bytes[ipos + 1] << 8)) >> 2
+		str_start = ipos + 2
+	elif (ib0 & 4) != 0:
+		str_len = raw_bytes.decode_u32(ipos) >> 3
+		str_start = ipos + 4
+	elif ib0 == 0:
+		str_len = raw_bytes.decode_u64(ipos + 1)
+		str_start = ipos + 9
+	else:
+		return default_value
+	if str_len < 0 or str_len > iend - str_start or str_start + str_len != iend:
+		return default_value
+	if str_len == 0:
 		return ""
+	if OmniBufWire.validate_utf8(raw_bytes, str_start, iend) == OmniBufWire.UTF8_INVALID:
+		return default_value
 	return raw_bytes.slice(str_start, iend).get_string_from_utf8()
 
 
@@ -269,8 +288,12 @@ static func _scan_last_field_bounds(
 			pos += 9
 		else:
 			return PackedInt32Array()
+		if tag < 0 or tag > OmniBufWire.MAX_TAG:
+			return PackedInt32Array()
 		var fnum: int = tag >> 4
 		var wt: int = tag & 0x0F
+		if fnum == 0 and wt != OmniBufWire.WIRE_SUB_MSG:
+			return PackedInt32Array()
 		var val_start: int = pos
 		if wt <= 1:
 			if pos >= end:
@@ -316,6 +339,10 @@ static func _scan_last_field_bounds(
 				length = buf.decode_u64(pos + 1)
 				pos += 9
 			else:
+				return PackedInt32Array()
+			if wt == OmniBufWire.WIRE_EXTENDED and length < 1:
+				return PackedInt32Array()
+			if length < 0 or length > end - pos:
 				return PackedInt32Array()
 			pos += length
 		if pos > end:
@@ -431,8 +458,12 @@ static func _splice_patch_map(
 			pos += 9
 		else:
 			return OmniBufWire.Result.failure("reserved varint tag", OmniBufWire.ERR_PARSE)
+		if tag < 0 or tag > OmniBufWire.MAX_TAG:
+			return OmniBufWire.Result.failure("field tag out of range", OmniBufWire.ERR_PARSE)
 		var fnum: int = tag >> 4
 		var wt: int = tag & 0x0F
+		if fnum == 0 and wt != OmniBufWire.WIRE_SUB_MSG:
+			return OmniBufWire.Result.failure("field 0 must use WireSubMsg", OmniBufWire.ERR_PARSE)
 		if wt <= 1:
 			if pos >= end:
 				return OmniBufWire.Result.failure("truncated varint value", OmniBufWire.ERR_PARSE)
@@ -481,6 +512,10 @@ static func _splice_patch_map(
 			if wt == OmniBufWire.WIRE_EXTENDED and length < 1:
 				return OmniBufWire.Result.failure(
 					"WireExtended requires ByteLen >= 1", OmniBufWire.ERR_PARSE
+				)
+			if length < 0 or length > end - pos:
+				return OmniBufWire.Result.failure(
+					"field value exceeds bounds", OmniBufWire.ERR_PARSE
 				)
 			pos += length
 		if pos > end:

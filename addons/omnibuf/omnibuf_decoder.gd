@@ -806,6 +806,11 @@ static func validate_packet(
 			"max_depth must be between 1 and %d" % OmniBufWire.MAX_NESTING_DEPTH,
 			OmniBufWire.ERR_PARSE
 		)
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure(
+			"packet exceeds max message size %d" % OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES,
+			OmniBufWire.ERR_ALLOC
+		)
 	var budget := OmniBufWire.DecodeBudget.new(max_elements, max_alloc_bytes)
 	var dec := OmniBufDecoder.new(data)
 	while dec.has_more():
@@ -827,6 +832,16 @@ static func validate_packet(
 static func read_field0_schema_meta(
 	data: PackedByteArray, max_depth: int = OmniBufWire.MAX_NESTING_DEPTH
 ) -> OmniBufWire.Result:
+	if max_depth < 1 or max_depth > OmniBufWire.MAX_NESTING_DEPTH:
+		return OmniBufWire.Result.failure(
+			"max_depth must be between 1 and %d" % OmniBufWire.MAX_NESTING_DEPTH,
+			OmniBufWire.ERR_PARSE
+		)
+	if data.size() > OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES:
+		return OmniBufWire.Result.failure(
+			"packet exceeds max message size %d" % OmniBufWire.DEFAULT_MAX_MESSAGE_BYTES,
+			OmniBufWire.ERR_ALLOC
+		)
 	var budget := OmniBufWire.DecodeBudget.new()
 	var dec := OmniBufDecoder.new(data)
 	var merged: OmniBufWire.SchemaMeta = null
@@ -842,7 +857,10 @@ static func read_field0_schema_meta(
 				break
 			if merged == null:
 				merged = OmniBufWire.SchemaMeta.new()
-			merged.merge_from(block, false)
+			if not merged.merge_from(block, false):
+				return OmniBufWire.Result.failure(
+					"SchemaMeta merge depth limit exceeded", OmniBufWire.ERR_DEPTH
+				)
 		else:
 			dec.fast_skip_value(wt)
 	if dec.has_error():
