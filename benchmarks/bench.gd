@@ -9,9 +9,9 @@ const SAMPLE_PREFIXES: Array = [167772160, 172032000, 3232235520, 2886729728, 13
 const FNV_OFFSET: int = -3750763034362895579
 const FNV_PRIME: int = 1099511628211
 
-var _sink_int: int = 0
 var _sink_str: String = ""
 var _sink_bytes: PackedByteArray = PackedByteArray()
+var _sink_dict: Dictionary = {}
 
 
 func _init() -> void:
@@ -185,31 +185,26 @@ func _run_benchmarks(out_path: String) -> int:
 					"highlight": true,
 					"baseline": true,
 					"fn":
-					func() -> void:
-						_sink_int = _checksum_peer(OmniBufNative.decode_peer_update(native_wire)),
+					func() -> void: _sink_dict = OmniBufNative.decode_peer_update(native_wire),
 				},
 				{
 					"name": "OmniBuf (GDScript)",
 					"highlight": true,
-					"fn":
-					func() -> void: _sink_int = _checksum_peer(_decode_omnibuf_peer(omnibuf_wire)),
+					"fn": func() -> void: _sink_dict = _decode_omnibuf_peer(omnibuf_wire),
 				},
 				{
 					"name": "Godot var_to_bytes",
-					"fn":
-					func() -> void:
-						_sink_int = _checksum_peer(bytes_to_var(vtb_wire) as Dictionary),
+					"fn": func() -> void: _sink_dict = bytes_to_var(vtb_wire) as Dictionary,
 				},
 				{
 					"name": "Protobuf (GDScript Wire)",
-					"fn":
-					func() -> void: _sink_int = _checksum_peer(_decode_proto_peer(proto_wire)),
+					"fn": func() -> void: _sink_dict = _decode_proto_peer(proto_wire),
 				},
 				{
 					"name": "Godot JSON",
 					"fn":
 					func() -> void:
-						_sink_int = _checksum_peer(
+						_sink_dict = (
 							JSON.parse_string(json_wire.get_string_from_utf8()) as Dictionary
 						),
 				},
