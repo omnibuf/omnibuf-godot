@@ -115,7 +115,8 @@ jobs:
           ' "$VERSION"
           ls -lh addons/omnibuf/bin/
           just pack-addon "$TAG"
-          (cd dist && sha256sum "omnibuf-godot-${TAG}.zip" > checksums.txt)
+          cp "dist/omnibuf-godot-${TAG}.zip" "dist/omnibuf-godot.zip"
+          (cd dist && sha256sum "omnibuf-godot-${TAG}.zip" "omnibuf-godot.zip" > checksums.txt)
           cat dist/checksums.txt
 
       - name: Publish GitHub Release
