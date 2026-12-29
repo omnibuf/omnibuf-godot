@@ -20,7 +20,7 @@ just install
 
 ## Repository Layout
 
-- `addons/omnibuf/`: Pure GDScript OmniBuf v1 DRAFT-1 runtime, `.obuf` `ResourceFormatSaver`/`ResourceFormatLoader`, `EditorInspectorPlugin`, `icon.svg`, and `omnibuf.gdextension` manifest.
+- `addons/omnibuf/`: Pure GDScript OmniBuf v1 runtime, `.obuf` `ResourceFormatSaver`/`ResourceFormatLoader`, `EditorInspectorPlugin`, `icon.svg`, and `omnibuf.gdextension` manifest.
 - `gdextension/`: Standalone C++20 SIMD GDExtension (`OmniBufNative`) built directly against `gdextension_interface.h` and bundled `omnibuf-cpp` headers with ARM64 NEON and x86-64 AVX2/SSE2 SIMD.
 - `.github/workflows/release.yml`: Tag-triggered release workflow verifying `just ci`, building the 4-platform GDExtension matrix (Linux `x86_64`/`arm64`, macOS universal `arm64+x86_64`, Windows `x86_64`), and publishing the Godot AssetLib ZIP (`just pack-addon`) with SHA-256 `checksums.txt`.
 - `tests/run_tests.gd`: Headless Godot 4 unit test runner covering wire invariants, strict UTF-8, containers, `Opaque` splicing, `Variant`/math roundtrips, `.obuf` persistence, and `OmniBufNative` GDExtension parity.

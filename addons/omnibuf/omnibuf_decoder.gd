@@ -1,7 +1,7 @@
 class_name OmniBufDecoder
 extends RefCounted
 
-## Bounds-checked OmniBuf v1 DRAFT-1 binary decoder with strict validation.
+## Bounds-checked OmniBuf v1 binary decoder with strict validation.
 
 var buf: PackedByteArray
 var pos: int = 0

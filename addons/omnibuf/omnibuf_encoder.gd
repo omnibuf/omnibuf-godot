@@ -1,7 +1,7 @@
 class_name OmniBufEncoder
 extends RefCounted
 
-## Single-pass OmniBuf v1 DRAFT-1 binary encoder with 2B/4B container backpatching.
+## Single-pass OmniBuf v1 binary encoder with 2B/4B container backpatching.
 ## Uses native C++ PackedByteArray operations for high-throughput encoding in GDScript.
 
 var error: String = ""

@@ -1,7 +1,7 @@
 class_name OmniBufWire
 extends RefCounted
 
-## OmniBuf v1 DRAFT-1 wire format constants, varint/UTF-8 helpers, and shared types.
+## OmniBuf v1 wire format constants, varint/UTF-8 helpers, and shared types.
 
 const WIRE_UINT: int = 0
 const WIRE_SINT: int = 1

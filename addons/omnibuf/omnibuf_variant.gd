@@ -1,7 +1,7 @@
 class_name OmniBufVariant
 extends RefCounted
 
-## Godot Variant, Dictionary, and math type serialization helpers over OmniBuf v1 DRAFT-1.
+## Godot Variant, Dictionary, and math type serialization helpers over OmniBuf v1.
 ##
 ## Uses WireExtended subtype codes 0x80..0x87 for native Godot math types and null,
 ## and standard OmniBuf wire types for scalars, strings, bytes, arrays, and dictionaries.

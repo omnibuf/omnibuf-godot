@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="OmniBuf for Godot"
-config/description="Pure GDScript OmniBuf v1 DRAFT-1 binary serialization runtime and editor plugin."
+config/description="Pure GDScript OmniBuf v1 binary serialization runtime and editor plugin."
 config/features=PackedStringArray("4.7")
 
 [editor_plugins]

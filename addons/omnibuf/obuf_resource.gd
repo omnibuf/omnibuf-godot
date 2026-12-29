@@ -2,7 +2,7 @@
 class_name OmniBufPacket
 extends Resource
 
-## Resource container for raw OmniBuf v1 DRAFT-1 binary packets (.obuf save files).
+## Resource container for raw OmniBuf v1 binary packets (.obuf save files).
 
 @export var raw_bytes: PackedByteArray = PackedByteArray()
 
