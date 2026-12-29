@@ -13,36 +13,36 @@
       "results": [
         {
           "name": "OmniBuf (GDExtension Native)",
-          "nsPerOp": 1386,
-          "opsPerSec": 721256,
+          "nsPerOp": 1415,
+          "opsPerSec": 706589,
           "wireBytes": 366,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "Godot var_to_bytes",
-          "nsPerOp": 5225,
-          "opsPerSec": 191392,
+          "nsPerOp": 5289,
+          "opsPerSec": 189069,
           "wireBytes": 1200
         },
         {
           "name": "Godot JSON",
-          "nsPerOp": 15075,
-          "opsPerSec": 66333,
+          "nsPerOp": 15430,
+          "opsPerSec": 64808,
           "wireBytes": 803
         },
         {
-          "name": "Protobuf (GDScript Wire)",
-          "nsPerOp": 25250,
-          "opsPerSec": 39604,
-          "wireBytes": 341
-        },
-        {
           "name": "OmniBuf (GDScript)",
-          "nsPerOp": 26975,
-          "opsPerSec": 37071,
+          "nsPerOp": 27028,
+          "opsPerSec": 36998,
           "wireBytes": 366,
           "highlight": true
+        },
+        {
+          "name": "Protobuf (godobuf)",
+          "nsPerOp": 117928,
+          "opsPerSec": 8480,
+          "wireBytes": 341
         }
       ]
     },
@@ -53,31 +53,31 @@
       "results": [
         {
           "name": "OmniBuf (GDExtension Native)",
-          "nsPerOp": 3179,
-          "opsPerSec": 314554,
+          "nsPerOp": 3180,
+          "opsPerSec": 314482,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "Godot var_to_bytes",
-          "nsPerOp": 5602,
-          "opsPerSec": 178519
+          "nsPerOp": 5642,
+          "opsPerSec": 177256
         },
         {
           "name": "OmniBuf (GDScript)",
-          "nsPerOp": 15482,
-          "opsPerSec": 64589,
+          "nsPerOp": 15374,
+          "opsPerSec": 65047,
           "highlight": true
         },
         {
           "name": "Godot JSON",
-          "nsPerOp": 15839,
-          "opsPerSec": 63137
+          "nsPerOp": 15966,
+          "opsPerSec": 62632
         },
         {
-          "name": "Protobuf (GDScript Wire)",
-          "nsPerOp": 41388,
-          "opsPerSec": 24161
+          "name": "Protobuf (godobuf)",
+          "nsPerOp": 207689,
+          "opsPerSec": 4815
         }
       ]
     },
@@ -88,31 +88,31 @@
       "results": [
         {
           "name": "OmniBuf (GDExtension Native)",
-          "nsPerOp": 219,
-          "opsPerSec": 4565585,
+          "nsPerOp": 234,
+          "opsPerSec": 4280089,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "Godot var_to_bytes",
-          "nsPerOp": 5816,
-          "opsPerSec": 171935
+          "nsPerOp": 6063,
+          "opsPerSec": 164946
         },
         {
           "name": "OmniBuf (GDScript)",
-          "nsPerOp": 7499,
-          "opsPerSec": 133348,
+          "nsPerOp": 12437,
+          "opsPerSec": 80403,
           "highlight": true
         },
         {
           "name": "Godot JSON",
-          "nsPerOp": 16176,
-          "opsPerSec": 61819
+          "nsPerOp": 16193,
+          "opsPerSec": 61756
         },
         {
-          "name": "Protobuf (GDScript Wire)",
-          "nsPerOp": 41249,
-          "opsPerSec": 24243
+          "name": "Protobuf (godobuf)",
+          "nsPerOp": 204858,
+          "opsPerSec": 4881
         }
       ]
     },
@@ -123,31 +123,31 @@
       "results": [
         {
           "name": "OmniBuf (GDExtension Native)",
-          "nsPerOp": 412,
-          "opsPerSec": 2426419,
+          "nsPerOp": 414,
+          "opsPerSec": 2416626,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "Godot var_to_bytes",
-          "nsPerOp": 10964,
-          "opsPerSec": 91205
+          "nsPerOp": 11086,
+          "opsPerSec": 90204
         },
         {
           "name": "OmniBuf (GDScript)",
-          "nsPerOp": 13009,
-          "opsPerSec": 76870,
+          "nsPerOp": 13041,
+          "opsPerSec": 76684,
           "highlight": true
         },
         {
           "name": "Godot JSON",
-          "nsPerOp": 33897,
-          "opsPerSec": 29501
+          "nsPerOp": 34207,
+          "opsPerSec": 29234
         },
         {
-          "name": "Protobuf (GDScript Wire)",
-          "nsPerOp": 66978,
-          "opsPerSec": 14930
+          "name": "Protobuf (godobuf)",
+          "nsPerOp": 303405,
+          "opsPerSec": 3296
         }
       ]
     },
@@ -158,36 +158,36 @@
       "results": [
         {
           "name": "OmniBuf (GDExtension Native)",
-          "nsPerOp": 7153,
-          "opsPerSec": 139800,
+          "nsPerOp": 7222,
+          "opsPerSec": 138473,
           "wireBytes": 39256,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "Godot var_to_bytes",
-          "nsPerOp": 81008,
-          "opsPerSec": 12344,
+          "nsPerOp": 82393,
+          "opsPerSec": 12137,
           "wireBytes": 40076
         },
         {
-          "name": "Protobuf (GDScript Wire)",
-          "nsPerOp": 103909,
-          "opsPerSec": 9624,
-          "wireBytes": 39227
-        },
-        {
           "name": "OmniBuf (GDScript)",
-          "nsPerOp": 115417,
-          "opsPerSec": 8664,
+          "nsPerOp": 116993,
+          "opsPerSec": 8548,
           "wireBytes": 39256,
           "highlight": true
         },
         {
           "name": "Godot JSON",
-          "nsPerOp": 155074,
-          "opsPerSec": 6449,
+          "nsPerOp": 154499,
+          "opsPerSec": 6473,
           "wireBytes": 39681
+        },
+        {
+          "name": "Protobuf (godobuf)",
+          "nsPerOp": 276695,
+          "opsPerSec": 3614,
+          "wireBytes": 39227
         }
       ]
     },
@@ -198,35 +198,35 @@
       "results": [
         {
           "name": "OmniBuf (GDExtension Native)",
-          "nsPerOp": 4336,
-          "opsPerSec": 230644,
+          "nsPerOp": 4417,
+          "opsPerSec": 226422,
           "wireBytes": 21935,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "OmniBuf (GDScript)",
-          "nsPerOp": 82329,
-          "opsPerSec": 12146,
+          "nsPerOp": 82200,
+          "opsPerSec": 12165,
           "wireBytes": 21935,
           "highlight": true
         },
         {
           "name": "Godot var_to_bytes",
-          "nsPerOp": 85382,
-          "opsPerSec": 11712,
+          "nsPerOp": 85937,
+          "opsPerSec": 11636,
           "wireBytes": 25640
         },
         {
           "name": "Godot JSON",
-          "nsPerOp": 210795,
-          "opsPerSec": 4744,
+          "nsPerOp": 215349,
+          "opsPerSec": 4644,
           "wireBytes": 24064
         },
         {
-          "name": "Protobuf (GDScript Wire)",
-          "nsPerOp": 306618,
-          "opsPerSec": 3261,
+          "name": "Protobuf (godobuf)",
+          "nsPerOp": 1372349,
+          "opsPerSec": 729,
           "wireBytes": 21923
         }
       ]

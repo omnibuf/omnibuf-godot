@@ -77,17 +77,17 @@ conformance:
 bench: build-ext
     godot --headless --path . --script res://benchmarks/bench.gd
 
-# Format all GDScript files with gdformat
+# Format all GDScript files with gdformat (excluding third-party generated benchmarks/third_party/)
 fmt:
-    uv run --no-project --with gdtoolkit gdformat addons tests conformance benchmarks
+    uv run --no-project --with gdtoolkit gdformat addons tests conformance benchmarks/bench.gd
 
 # Verify GDScript formatting with zero changes permitted
 fmt-check:
-    uv run --no-project --with gdtoolkit gdformat --check addons tests conformance benchmarks
+    uv run --no-project --with gdtoolkit gdformat --check addons tests conformance benchmarks/bench.gd
 
 # Lint all GDScript files with gdlint
 lint:
-    uv run --no-project --with gdtoolkit gdlint addons tests conformance benchmarks
+    uv run --no-project --with gdtoolkit gdlint addons tests conformance benchmarks/bench.gd
 
 # Full CI gate: formatting check, gdlint, native GDExtension build, unit tests, and conformance
 ci: fmt-check lint build-ext test conformance

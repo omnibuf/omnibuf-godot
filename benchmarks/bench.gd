@@ -2,16 +2,18 @@ extends SceneTree
 
 ## Reproducible PeerUpdate 6-category benchmark suite for omnibuf-godot.
 ## Compares OmniBuf (GDExtension Native C++20 SIMD), OmniBuf (GDScript),
-## Godot var_to_bytes, Protobuf (GDScript Wire), and Godot JSON.
+## Godot var_to_bytes, Protobuf (godobuf), and Godot JSON.
+
+const PeerPb := preload("res://benchmarks/third_party/peer_pb.gd")
 
 const SAMPLE_TAGS: Array = ["tier1", "ebgp", "eu-central", "ixp-de-cix"]
 const SAMPLE_PREFIXES: Array = [167772160, 172032000, 3232235520, 2886729728, 134744072, 134743040]
 const FNV_OFFSET: int = -3750763034362895579
 const FNV_PRIME: int = 1099511628211
 
+var _sink_var: Variant = null
 var _sink_str: String = ""
 var _sink_bytes: PackedByteArray = PackedByteArray()
-var _sink_dict: Dictionary = {}
 
 
 func _init() -> void:
@@ -29,18 +31,18 @@ func _resolve_output_path() -> String:
 
 
 func _run_benchmarks(out_path: String) -> int:
-	var has_native: bool = ClassDB.class_exists("OmniBufNative")
-	if not has_native:
+	if not ClassDB.class_exists("OmniBufNative"):
 		printerr("OmniBufNative GDExtension not loaded; run `just build-ext` first")
 		return 1
 
 	var peer: Dictionary = _create_sample_peer()
+	var pb_peer: RefCounted = _build_godobuf_peer(peer)
+
 	var native_wire: PackedByteArray = OmniBufNative.encode_peer_update(peer)
 	var omnibuf_wire: PackedByteArray = _encode_omnibuf_peer(peer)
-	var proto_wire: PackedByteArray = _encode_proto_peer(peer)
+	var pb_wire: PackedByteArray = pb_peer.to_bytes()
 	var vtb_wire: PackedByteArray = var_to_bytes(peer)
-	var json_str: String = JSON.stringify(peer)
-	var json_wire: PackedByteArray = json_str.to_utf8_buffer()
+	var json_wire: PackedByteArray = JSON.stringify(peer).to_utf8_buffer()
 
 	if native_wire.size() != 366 or omnibuf_wire.size() != 366:
 		printerr(
@@ -53,55 +55,70 @@ func _run_benchmarks(out_path: String) -> int:
 	if native_wire != omnibuf_wire:
 		printerr("Native and GDScript OmniBuf PeerUpdate wire bytes diverged")
 		return 1
-	if proto_wire.size() != 341:
-		printerr("Expected Protobuf wire size 341B, got %dB" % proto_wire.size())
-		return 1
 
-	# Verify decode checksum parity across all 5 contenders
+	# Pre-timing 11-field decode checksum parity across all 5 contenders
+	var pb_decoded := PeerPb.PeerUpdate.new()
+	var pb_err: int = pb_decoded.from_bytes(pb_wire)
+	if pb_err != PeerPb.PB_ERR.NO_ERRORS:
+		printerr("godobuf decode failed with code %d" % pb_err)
+		return 1
 	var cs_native: int = _checksum_peer(OmniBufNative.decode_peer_update(native_wire))
 	var cs_omni: int = _checksum_peer(_decode_omnibuf_peer(omnibuf_wire))
-	var cs_proto: int = _checksum_peer(_decode_proto_peer(proto_wire))
+	var cs_pb: int = _checksum_godobuf_peer(pb_decoded)
 	var cs_vtb: int = _checksum_peer(bytes_to_var(vtb_wire) as Dictionary)
 	var cs_json: int = _checksum_peer(
 		JSON.parse_string(json_wire.get_string_from_utf8()) as Dictionary
 	)
-	if cs_native != cs_omni or cs_omni != cs_proto or cs_omni != cs_vtb or cs_omni != cs_json:
-		printerr("Decode checksum mismatch across contenders")
+	if cs_native != cs_omni or cs_omni != cs_pb or cs_omni != cs_vtb or cs_omni != cs_json:
+		printerr(
+			(
+				"Decode checksum mismatch: native=%d gd=%d godobuf=%d vtb=%d json=%d"
+				% [cs_native, cs_omni, cs_pb, cs_vtb, cs_json]
+			)
+		)
 		return 1
 
-	# Verify opaque lookup and mutation parity
-	if OmniBufNative.opaque_get_nested_string(native_wire, 9, 3) != "Frankfurt":
-		printerr("Native opaque lookup_city mismatch")
+	# Pre-timing lookup_city and mutate_sequence parity checks
+	if (
+		OmniBufNative.opaque_get_nested_string(native_wire, 9, 3) != "Frankfurt"
+		or _opaque_lookup_city(omnibuf_wire) != "Frankfurt"
+		or pb_decoded.get_location().get_city() != "Frankfurt"
+	):
+		printerr("lookup_city parity check failed")
 		return 1
-	if _opaque_lookup_city(omnibuf_wire) != "Frankfurt":
-		printerr("GDScript opaque lookup_city mismatch")
-		return 1
+
 	var nat_mut: PackedByteArray = OmniBufNative.opaque_splice_uint(
 		native_wire, 11, OmniBufNative.opaque_get_uint(native_wire, 11) + 1
 	)
-	if int(OmniBufNative.decode_peer_update(nat_mut)["sequence"]) != 9876543211:
-		printerr("Native opaque mutate_sequence verification failed")
-		return 1
 	var gd_mut: PackedByteArray = _opaque_mutate_sequence(omnibuf_wire)
-	if int(_decode_omnibuf_peer(gd_mut)["sequence"]) != 9876543211:
-		printerr("GDScript opaque mutate_sequence verification failed")
+	var pb_mut: PackedByteArray = _godobuf_mutate_sequence(pb_wire)
+	var pb_mut_check := PeerPb.PeerUpdate.new()
+	pb_mut_check.from_bytes(pb_mut)
+	if (
+		int(OmniBufNative.decode_peer_update(nat_mut)["sequence"]) != 9876543211
+		or int(_decode_omnibuf_peer(gd_mut)["sequence"]) != 9876543211
+		or pb_mut_check.get_sequence() != 9876543211
+	):
+		printerr("mutate_sequence parity check failed")
 		return 1
 
 	# Category 5 fixture: >16 KiB nested sub-message and array element shifts
 	var large_dc: String = "d".repeat(20480)
 	var large_nb: String = "n".repeat(18432)
 	var shift_peer: Dictionary = _create_large_nested_peer(large_dc, large_nb)
+	var shift_pb_peer: RefCounted = _build_godobuf_peer(shift_peer)
 	var shift_native_wire: PackedByteArray = OmniBufNative.encode_peer_update(shift_peer)
 	var shift_omni_wire: PackedByteArray = _encode_omnibuf_peer(shift_peer)
-	var shift_proto_wire: PackedByteArray = _encode_proto_peer(shift_peer)
+	var shift_pb_wire: PackedByteArray = shift_pb_peer.to_bytes()
 	var shift_vtb_wire: PackedByteArray = var_to_bytes(shift_peer)
 	var shift_json_wire: PackedByteArray = JSON.stringify(shift_peer).to_utf8_buffer()
 
 	# Category 6 fixture: 32 trailing neighbors, growing location.datacenter > 16 KiB
 	var grown_dc: String = "g".repeat(20480)
 	var grow_base: Dictionary = _create_32_neighbor_peer()
+	var grow_pb_base: RefCounted = _build_godobuf_peer(grow_base)
 	var grow_omni_wire: PackedByteArray = OmniBufNative.encode_peer_update(grow_base)
-	var grow_proto_wire: PackedByteArray = _encode_proto_peer(grow_base)
+	var grow_pb_wire: PackedByteArray = grow_pb_base.to_bytes()
 	var grow_vtb_wire: PackedByteArray = var_to_bytes(grow_base)
 	var grow_json_wire: PackedByteArray = JSON.stringify(grow_base).to_utf8_buffer()
 
@@ -109,12 +126,15 @@ func _run_benchmarks(out_path: String) -> int:
 		grow_omni_wire, 9, 2, grown_dc
 	)
 	var grown_omni_out: PackedByteArray = _opaque_grow_location_dc(grow_omni_wire, grown_dc)
-	var grown_proto_out: PackedByteArray = _proto_grow_location_dc(grow_proto_wire, grown_dc)
+	var grown_pb_out: PackedByteArray = _godobuf_grow_location_dc(grow_pb_wire, grown_dc)
 	var grown_vtb_out: PackedByteArray = _vtb_grow_location_dc(grow_vtb_wire, grown_dc)
 	var grown_json_out: PackedByteArray = _json_grow_location_dc(grow_json_wire, grown_dc)
+
+	var grown_pb_check := PeerPb.PeerUpdate.new()
+	grown_pb_check.from_bytes(grown_pb_out)
 	if (
 		_checksum_peer(OmniBufNative.decode_peer_update(grown_nat_out))
-		!= _checksum_peer(_decode_proto_peer(grown_proto_out))
+		!= _checksum_godobuf_peer(grown_pb_check)
 	):
 		printerr("Embedded growth parity verification failed")
 		return 1
@@ -131,8 +151,8 @@ func _run_benchmarks(out_path: String) -> int:
 	print("OmniBuf Godot Benchmark Suite (%s, %s/%s, %s)" % [runtime_str, platform, arch, cpu])
 	print(
 		(
-			"Wire sizes: OmniBuf=%dB, Protobuf=%dB, var_to_bytes=%dB, JSON=%dB\n"
-			% [native_wire.size(), proto_wire.size(), vtb_wire.size(), json_wire.size()]
+			"Wire sizes: OmniBuf=%dB, Protobuf (godobuf)=%dB, var_to_bytes=%dB, JSON=%dB\n"
+			% [native_wire.size(), pb_wire.size(), vtb_wire.size(), json_wire.size()]
 		)
 	)
 
@@ -162,9 +182,9 @@ func _run_benchmarks(out_path: String) -> int:
 					"fn": func() -> void: _sink_bytes = var_to_bytes(peer),
 				},
 				{
-					"name": "Protobuf (GDScript Wire)",
-					"wireBytes": proto_wire.size(),
-					"fn": func() -> void: _sink_bytes = _encode_proto_peer(peer),
+					"name": "Protobuf (godobuf)",
+					"wireBytes": pb_wire.size(),
+					"fn": func() -> void: _sink_bytes = pb_peer.to_bytes(),
 				},
 				{
 					"name": "Godot JSON",
@@ -184,29 +204,29 @@ func _run_benchmarks(out_path: String) -> int:
 					"name": "OmniBuf (GDExtension Native)",
 					"highlight": true,
 					"baseline": true,
-					"fn":
-					func() -> void: _sink_dict = OmniBufNative.decode_peer_update(native_wire),
+					"fn": func() -> void: _sink_var = OmniBufNative.decode_peer_update(native_wire),
 				},
 				{
 					"name": "OmniBuf (GDScript)",
 					"highlight": true,
-					"fn": func() -> void: _sink_dict = _decode_omnibuf_peer(omnibuf_wire),
+					"fn": func() -> void: _sink_var = _decode_omnibuf_peer(omnibuf_wire),
 				},
 				{
 					"name": "Godot var_to_bytes",
-					"fn": func() -> void: _sink_dict = bytes_to_var(vtb_wire) as Dictionary,
+					"fn": func() -> void: _sink_var = bytes_to_var(vtb_wire),
 				},
 				{
-					"name": "Protobuf (GDScript Wire)",
-					"fn": func() -> void: _sink_dict = _decode_proto_peer(proto_wire),
+					"name": "Protobuf (godobuf)",
+					"fn":
+					func() -> void:
+						var msg := PeerPb.PeerUpdate.new()
+						msg.from_bytes(pb_wire)
+						_sink_var = msg,
 				},
 				{
 					"name": "Godot JSON",
 					"fn":
-					func() -> void:
-						_sink_dict = (
-							JSON.parse_string(json_wire.get_string_from_utf8()) as Dictionary
-						),
+					func() -> void: _sink_var = JSON.parse_string(json_wire.get_string_from_utf8()),
 				},
 			]
 		)
@@ -238,11 +258,12 @@ func _run_benchmarks(out_path: String) -> int:
 						_sink_str = str((d["location"] as Dictionary)["city"]),
 				},
 				{
-					"name": "Protobuf (GDScript Wire)",
+					"name": "Protobuf (godobuf)",
 					"fn":
 					func() -> void:
-						var d: Dictionary = _decode_proto_peer(proto_wire)
-						_sink_str = str((d["location"] as Dictionary)["city"]),
+						var msg := PeerPb.PeerUpdate.new()
+						msg.from_bytes(pb_wire)
+						_sink_str = msg.get_location().get_city(),
 				},
 				{
 					"name": "Godot JSON",
@@ -285,12 +306,8 @@ func _run_benchmarks(out_path: String) -> int:
 						_sink_bytes = var_to_bytes(d),
 				},
 				{
-					"name": "Protobuf (GDScript Wire)",
-					"fn":
-					func() -> void:
-						var d: Dictionary = _decode_proto_peer(proto_wire)
-						d["sequence"] = int(d["sequence"]) + 1
-						_sink_bytes = _encode_proto_peer(d),
+					"name": "Protobuf (godobuf)",
+					"fn": func() -> void: _sink_bytes = _godobuf_mutate_sequence(pb_wire),
 				},
 				{
 					"name": "Godot JSON",
@@ -331,9 +348,9 @@ func _run_benchmarks(out_path: String) -> int:
 					"fn": func() -> void: _sink_bytes = var_to_bytes(shift_peer),
 				},
 				{
-					"name": "Protobuf (GDScript Wire)",
-					"wireBytes": shift_proto_wire.size(),
-					"fn": func() -> void: _sink_bytes = _encode_proto_peer(shift_peer),
+					"name": "Protobuf (godobuf)",
+					"wireBytes": shift_pb_wire.size(),
+					"fn": func() -> void: _sink_bytes = shift_pb_peer.to_bytes(),
 				},
 				{
 					"name": "Godot JSON",
@@ -375,11 +392,10 @@ func _run_benchmarks(out_path: String) -> int:
 					func() -> void: _sink_bytes = _vtb_grow_location_dc(grow_vtb_wire, grown_dc),
 				},
 				{
-					"name": "Protobuf (GDScript Wire)",
-					"wireBytes": grown_proto_out.size(),
+					"name": "Protobuf (godobuf)",
+					"wireBytes": grown_pb_out.size(),
 					"fn":
-					func() -> void:
-						_sink_bytes = _proto_grow_location_dc(grow_proto_wire, grown_dc),
+					func() -> void: _sink_bytes = _godobuf_grow_location_dc(grow_pb_wire, grown_dc),
 				},
 				{
 					"name": "Godot JSON",
@@ -445,15 +461,15 @@ func _measure_category(id: String, title: String, specs: Array) -> Dictionary:
 
 
 func _time_callable(fn: Callable) -> float:
-	for _i in range(30):
+	for _i in range(10):
 		fn.call()
 	var probe_start: int = Time.get_ticks_usec()
-	var probe_iters: int = 30
+	var probe_iters: int = 10
 	for _i in range(probe_iters):
 		fn.call()
 	var probe_us: int = maxi(1, Time.get_ticks_usec() - probe_start)
 	@warning_ignore("integer_division")
-	var iters: int = clampi((150000 * probe_iters) / probe_us, 100, 100000)
+	var iters: int = clampi((150000 * probe_iters) / probe_us, 20, 100000)
 
 	var best_ns: float = 1e18
 	for _round in range(3):
@@ -530,7 +546,7 @@ func _format_report_json(report: Dictionary) -> String:
 
 
 # ============================================================================
-# Canonical PeerUpdate Fixtures
+# Canonical PeerUpdate Fixtures & Parity Checksums
 # ============================================================================
 
 
@@ -631,6 +647,35 @@ func _checksum_peer(m: Dictionary) -> int:
 	return h
 
 
+func _checksum_godobuf_peer(m: RefCounted) -> int:
+	var h: int = FNV_OFFSET
+	h = _mix(h, m.get_asn())
+	h = _mix_str(h, m.get_router_id())
+	h = _mix(h, 1 if m.get_active() else 0)
+	h = _mix(h, m.get_uptime_sec())
+	h = _mix(h, m.get_rssi_dbm())
+	h = _mix(h, OmniBufWire.float64_bits(m.get_cpu_load()))
+	for t in m.get_tags():
+		h = _mix_str(h, t)
+	for px in m.get_prefixes():
+		h = _mix(h, px)
+	var loc: RefCounted = m.get_location()
+	if loc != null:
+		h = _mix_str(h, loc.get_region())
+		h = _mix_str(h, loc.get_datacenter())
+		h = _mix_str(h, loc.get_city())
+		h = _mix(h, loc.get_rack())
+		h = _mix(h, OmniBufWire.float32_bits(loc.get_latitude()))
+		h = _mix(h, OmniBufWire.float32_bits(loc.get_longitude()))
+	for n in m.get_neighbors():
+		h = _mix(h, n.get_peer_asn())
+		h = _mix_str(h, n.get_router())
+		h = _mix(h, n.get_latency_us())
+		h = _mix(h, 1 if n.get_established() else 0)
+	h = _mix(h, m.get_sequence())
+	return h
+
+
 func _mix(h: int, v: int) -> int:
 	return (h ^ v) * FNV_PRIME
 
@@ -641,6 +686,56 @@ func _mix_str(h: int, s: String) -> int:
 		h = _mix(h, s.unicode_at(0))
 		h = _mix(h, s.unicode_at(s.length() - 1))
 	return h
+
+
+# ============================================================================
+# Protobuf (godobuf) Helpers
+# ============================================================================
+
+
+func _build_godobuf_peer(d: Dictionary) -> RefCounted:
+	var msg := PeerPb.PeerUpdate.new()
+	msg.set_asn(int(d["asn"]))
+	msg.set_router_id(str(d["router_id"]))
+	msg.set_active(bool(d["active"]))
+	msg.set_uptime_sec(int(d["uptime_sec"]))
+	msg.set_rssi_dbm(int(d["rssi_dbm"]))
+	msg.set_cpu_load(float(d["cpu_load"]))
+	for t in d["tags"] as Array:
+		msg.add_tags(str(t))
+	for px in d["prefixes"] as Array:
+		msg.add_prefixes(int(px))
+	var loc_d: Dictionary = d["location"] as Dictionary
+	var loc: RefCounted = msg.new_location()
+	loc.set_region(str(loc_d["region"]))
+	loc.set_datacenter(str(loc_d["datacenter"]))
+	loc.set_city(str(loc_d["city"]))
+	loc.set_rack(int(loc_d["rack"]))
+	loc.set_latitude(float(loc_d["latitude"]))
+	loc.set_longitude(float(loc_d["longitude"]))
+	for nb_d in d["neighbors"] as Array:
+		var nb_dict: Dictionary = nb_d as Dictionary
+		var nb: RefCounted = msg.add_neighbors()
+		nb.set_peer_asn(int(nb_dict["peer_asn"]))
+		nb.set_router(str(nb_dict["router"]))
+		nb.set_latency_us(int(nb_dict["latency_us"]))
+		nb.set_established(bool(nb_dict["established"]))
+	msg.set_sequence(int(d["sequence"]))
+	return msg
+
+
+func _godobuf_mutate_sequence(wire: PackedByteArray) -> PackedByteArray:
+	var msg := PeerPb.PeerUpdate.new()
+	msg.from_bytes(wire)
+	msg.set_sequence(msg.get_sequence() + 1)
+	return msg.to_bytes()
+
+
+func _godobuf_grow_location_dc(wire: PackedByteArray, grown_dc: String) -> PackedByteArray:
+	var msg := PeerPb.PeerUpdate.new()
+	msg.from_bytes(wire)
+	msg.get_location().set_datacenter(grown_dc)
+	return msg.to_bytes()
 
 
 # ============================================================================
@@ -1173,221 +1268,6 @@ func _opaque_grow_location_dc(wire: PackedByteArray, grown_dc: String) -> Packed
 	var new_loc_bytes: PackedByteArray = loc.marshal(false).value as PackedByteArray
 	op.set_submsg_bytes(9, new_loc_bytes)
 	return op.marshal(false).value as PackedByteArray
-
-
-# ============================================================================
-# Protobuf (GDScript LEB128 Wire) PeerUpdate Codec
-# ============================================================================
-
-
-func _pb_write_varint(buf: PackedByteArray, v: int) -> void:
-	var cur: int = v
-	while true:
-		var low: int = cur & 0x7F
-		cur = (cur >> 7) & 0x01FFFFFFFFFFFFFF
-		if cur == 0:
-			buf.append(low)
-			return
-		buf.append(low | 0x80)
-
-
-func _pb_read_varint(buf: PackedByteArray, state: Array) -> int:
-	var pos: int = state[0]
-	var result: int = 0
-	var shift: int = 0
-	while pos < buf.size():
-		var b: int = buf[pos]
-		pos += 1
-		result |= (b & 0x7F) << shift
-		if (b & 0x80) == 0:
-			state[0] = pos
-			return result
-		shift += 7
-	state[0] = pos
-	return result
-
-
-func _pb_write_bytes(buf: PackedByteArray, tag: int, data: PackedByteArray) -> void:
-	_pb_write_varint(buf, tag)
-	_pb_write_varint(buf, data.size())
-	buf.append_array(data)
-
-
-func _encode_proto_location(loc: Dictionary) -> PackedByteArray:
-	var buf := PackedByteArray()
-	_pb_write_bytes(buf, (1 << 3) | 2, str(loc["region"]).to_utf8_buffer())
-	_pb_write_bytes(buf, (2 << 3) | 2, str(loc["datacenter"]).to_utf8_buffer())
-	_pb_write_bytes(buf, (3 << 3) | 2, str(loc["city"]).to_utf8_buffer())
-	_pb_write_varint(buf, (4 << 3) | 0)
-	_pb_write_varint(buf, int(loc["rack"]))
-	var f4 := PackedByteArray()
-	f4.resize(4)
-	_pb_write_varint(buf, (5 << 3) | 5)
-	f4.encode_float(0, float(loc["latitude"]))
-	buf.append_array(f4)
-	_pb_write_varint(buf, (6 << 3) | 5)
-	f4.encode_float(0, float(loc["longitude"]))
-	buf.append_array(f4)
-	return buf
-
-
-func _encode_proto_neighbor(nb: Dictionary) -> PackedByteArray:
-	var buf := PackedByteArray()
-	_pb_write_varint(buf, (1 << 3) | 0)
-	_pb_write_varint(buf, int(nb["peer_asn"]))
-	_pb_write_bytes(buf, (2 << 3) | 2, str(nb["router"]).to_utf8_buffer())
-	_pb_write_varint(buf, (3 << 3) | 0)
-	_pb_write_varint(buf, int(nb["latency_us"]))
-	if bool(nb["established"]):
-		_pb_write_varint(buf, (4 << 3) | 0)
-		buf.append(1)
-	return buf
-
-
-func _encode_proto_peer(msg: Dictionary) -> PackedByteArray:
-	var buf := PackedByteArray()
-	_pb_write_varint(buf, (1 << 3) | 0)
-	_pb_write_varint(buf, int(msg["asn"]))
-	_pb_write_bytes(buf, (2 << 3) | 2, str(msg["router_id"]).to_utf8_buffer())
-	if bool(msg["active"]):
-		_pb_write_varint(buf, (3 << 3) | 0)
-		buf.append(1)
-	_pb_write_varint(buf, (4 << 3) | 0)
-	_pb_write_varint(buf, int(msg["uptime_sec"]))
-	_pb_write_varint(buf, (5 << 3) | 0)
-	_pb_write_varint(
-		buf, OmniBufWire.zigzag_encode(OmniBufWire.sign_extend_32(int(msg["rssi_dbm"])))
-	)
-	var f8 := PackedByteArray()
-	f8.resize(8)
-	_pb_write_varint(buf, (6 << 3) | 1)
-	f8.encode_double(0, float(msg["cpu_load"]))
-	buf.append_array(f8)
-	for t in msg["tags"] as Array:
-		_pb_write_bytes(buf, (7 << 3) | 2, str(t).to_utf8_buffer())
-	var packed_px := PackedByteArray()
-	for px in msg["prefixes"] as Array:
-		_pb_write_varint(packed_px, int(px))
-	_pb_write_bytes(buf, (8 << 3) | 2, packed_px)
-	_pb_write_bytes(buf, (9 << 3) | 2, _encode_proto_location(msg["location"] as Dictionary))
-	for nb in msg["neighbors"] as Array:
-		_pb_write_bytes(buf, (10 << 3) | 2, _encode_proto_neighbor(nb as Dictionary))
-	_pb_write_varint(buf, (11 << 3) | 0)
-	_pb_write_varint(buf, int(msg["sequence"]))
-	return buf
-
-
-func _decode_proto_peer(buf: PackedByteArray) -> Dictionary:
-	var msg: Dictionary = {
-		"asn": 0,
-		"router_id": "",
-		"active": false,
-		"uptime_sec": 0,
-		"rssi_dbm": 0,
-		"cpu_load": 0.0,
-		"tags": [],
-		"prefixes": [],
-		"location":
-		{
-			"region": "",
-			"datacenter": "",
-			"city": "",
-			"rack": 0,
-			"latitude": 0.0,
-			"longitude": 0.0,
-		},
-		"neighbors": [],
-		"sequence": 0,
-	}
-	var st: Array = [0]
-	var end: int = buf.size()
-	while st[0] < end:
-		var tag: int = _pb_read_varint(buf, st)
-		var fnum: int = tag >> 3
-		match fnum:
-			1:
-				msg["asn"] = _pb_read_varint(buf, st) & 0xFFFFFFFF
-			2:
-				var n: int = _pb_read_varint(buf, st)
-				msg["router_id"] = buf.slice(st[0], st[0] + n).get_string_from_utf8()
-				st[0] += n
-			3:
-				msg["active"] = _pb_read_varint(buf, st) != 0
-			4:
-				msg["uptime_sec"] = _pb_read_varint(buf, st)
-			5:
-				msg["rssi_dbm"] = OmniBufWire.sign_extend_32(
-					OmniBufWire.zigzag_decode(_pb_read_varint(buf, st))
-				)
-			6:
-				msg["cpu_load"] = buf.decode_double(st[0])
-				st[0] += 8
-			7:
-				var n: int = _pb_read_varint(buf, st)
-				(msg["tags"] as Array).append(buf.slice(st[0], st[0] + n).get_string_from_utf8())
-				st[0] += n
-			8:
-				var n: int = _pb_read_varint(buf, st)
-				var p_end: int = st[0] + n
-				var prefixes: Array = msg["prefixes"] as Array
-				while st[0] < p_end:
-					prefixes.append(_pb_read_varint(buf, st) & 0xFFFFFFFF)
-			9:
-				var n: int = _pb_read_varint(buf, st)
-				var l_end: int = st[0] + n
-				var loc: Dictionary = msg["location"] as Dictionary
-				while st[0] < l_end:
-					var lt: int = _pb_read_varint(buf, st)
-					match lt >> 3:
-						1:
-							var sl: int = _pb_read_varint(buf, st)
-							loc["region"] = buf.slice(st[0], st[0] + sl).get_string_from_utf8()
-							st[0] += sl
-						2:
-							var sl: int = _pb_read_varint(buf, st)
-							loc["datacenter"] = buf.slice(st[0], st[0] + sl).get_string_from_utf8()
-							st[0] += sl
-						3:
-							var sl: int = _pb_read_varint(buf, st)
-							loc["city"] = buf.slice(st[0], st[0] + sl).get_string_from_utf8()
-							st[0] += sl
-						4:
-							loc["rack"] = _pb_read_varint(buf, st) & 0xFFFFFFFF
-						5:
-							loc["latitude"] = buf.decode_float(st[0])
-							st[0] += 4
-						6:
-							loc["longitude"] = buf.decode_float(st[0])
-							st[0] += 4
-			10:
-				var n: int = _pb_read_varint(buf, st)
-				var n_end: int = st[0] + n
-				var nb: Dictionary = {
-					"peer_asn": 0, "router": "", "latency_us": 0, "established": false
-				}
-				while st[0] < n_end:
-					var nt: int = _pb_read_varint(buf, st)
-					match nt >> 3:
-						1:
-							nb["peer_asn"] = _pb_read_varint(buf, st) & 0xFFFFFFFF
-						2:
-							var sl: int = _pb_read_varint(buf, st)
-							nb["router"] = buf.slice(st[0], st[0] + sl).get_string_from_utf8()
-							st[0] += sl
-						3:
-							nb["latency_us"] = _pb_read_varint(buf, st) & 0xFFFFFFFF
-						4:
-							nb["established"] = _pb_read_varint(buf, st) != 0
-				(msg["neighbors"] as Array).append(nb)
-			11:
-				msg["sequence"] = _pb_read_varint(buf, st)
-	return msg
-
-
-func _proto_grow_location_dc(wire: PackedByteArray, grown_dc: String) -> PackedByteArray:
-	var d: Dictionary = _decode_proto_peer(wire)
-	(d["location"] as Dictionary)["datacenter"] = grown_dc
-	return _encode_proto_peer(d)
 
 
 func _vtb_grow_location_dc(wire: PackedByteArray, grown_dc: String) -> PackedByteArray:

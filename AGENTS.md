@@ -25,7 +25,7 @@ just install
 - `.github/workflows/release.yml`: Tag-triggered release workflow verifying `just ci`, building the 4-platform GDExtension matrix (Linux `x86_64`/`arm64`, macOS universal `arm64+x86_64`, Windows `x86_64`), and publishing the Godot AssetLib ZIP (`just pack-addon`) with SHA-256 `checksums.txt`.
 - `tests/run_tests.gd`: Headless Godot 4 unit test runner covering wire invariants, strict UTF-8, containers, `Opaque` splicing, `Variant`/math roundtrips, `.obuf` persistence, and `OmniBufNative` GDExtension parity.
 - `conformance/`: Binary-safe stdin/stdout bridge (`conformance-godot`, `adapter.py`) driving `conformance_godot.gd` inside headless Godot against `conformance-runner -tier blind,struct`.
-- `benchmarks/bench.gd`: Reproducible `PeerUpdate` 6-category benchmark suite comparing `OmniBuf (GDExtension Native)`, `OmniBuf (GDScript)`, `Godot var_to_bytes`, `Protobuf (GDScript Wire)`, and `Godot JSON`, writing `testdata/benchmarks.json`.
+- `benchmarks/bench.gd`: Reproducible `PeerUpdate` 6-category benchmark suite comparing `OmniBuf (GDExtension Native)`, `OmniBuf (GDScript)`, `Godot var_to_bytes`, `Protobuf (godobuf)`, and `Godot JSON`, writing `testdata/benchmarks.json`. Third-party `godobuf`-generated benchmark fixtures live under `benchmarks/third_party/` so `addons/omnibuf/` stays zero-dependency.
 - `dotnet/`: Godot .NET (C#) math converters for `Vector2`, `Vector3`, `Quaternion`, and `Color`.
 
 ## Wire Format Invariants
