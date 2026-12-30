@@ -80,7 +80,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y llvm
+          LIPO="$(command -v llvm-lipo || ls /usr/bin/llvm-lipo-* /usr/lib/llvm-*/bin/llvm-lipo 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$LIPO" ]]; then
+            sudo apt-get update && sudo apt-get install -y llvm
+            LIPO="$(command -v llvm-lipo || ls /usr/bin/llvm-lipo-* /usr/lib/llvm-*/bin/llvm-lipo 2>/dev/null | sort -V | tail -n 1)"
+          fi
           mkdir -p gdextension/build addons/omnibuf/bin
           CXXFLAGS=(
             -std=c++20 -O3 -DNDEBUG -shared -fvisibility=hidden -Wall -Wextra
@@ -93,11 +97,11 @@ jobs:
           mise exec zig@0.17.1 -- zig c++ -target x86_64-macos "${CXXFLAGS[@]}" \
             gdextension/src/omnibuf_gdextension.cpp \
             -o gdextension/build/libomnibuf_gdextension.x86_64.dylib
-          llvm-lipo -create -output "addons/omnibuf/bin/${{ matrix.artifact_file }}" \
+          "$LIPO" -create -output "addons/omnibuf/bin/${{ matrix.artifact_file }}" \
             gdextension/build/libomnibuf_gdextension.arm64.dylib \
             gdextension/build/libomnibuf_gdextension.x86_64.dylib
-          llvm-lipo -info "addons/omnibuf/bin/${{ matrix.artifact_file }}"
-          llvm-lipo "addons/omnibuf/bin/${{ matrix.artifact_file }}" -verify_arch arm64 x86_64
+          "$LIPO" -info "addons/omnibuf/bin/${{ matrix.artifact_file }}"
+          "$LIPO" "addons/omnibuf/bin/${{ matrix.artifact_file }}" -verify_arch arm64 x86_64
           ls -lh "addons/omnibuf/bin/${{ matrix.artifact_file }}"
 
       - name: Configure and build C++20 SIMD GDExtension
